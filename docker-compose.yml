@@ -1,50 +1,56 @@
 name: qosi
 
-x-vnf: &vnf
-  entrypoint: ["true"]     # CORE runs the real containers; these only trigger the build
-  restart: "no"
+# The VNF images (base, fw, cls, pol, mon) are only BUILT here; CORE runs the real containers.
+# base sets what they all share, and fw/cls/pol/mon take it with "extends: base":
+#   entrypoint ["true"]   -> "up" starts the container and it exits right away
+#   network_mode: none    -> it needs no Docker network
+# If a build fails with "network bridge not found", CORE deleted Docker's bridge (docker0):
+# sudo systemctl restart docker, or rerun setup.sh, which handles it.
 
 services:
   base:
-    <<: *vnf
-    build: ./vnfs/base
     image: qosi-base
+    build:
+      context: ./vnfs/base
+    entrypoint: ["true"]
+    restart: "no"
+    network_mode: none
 
   fw:
-    <<: *vnf
+    extends: base
+    image: qosi-fw
     build:
       context: ./vnfs/fw
       additional_contexts:
-        qosi-base: "service:base"     # makes "FROM qosi-base" use the base build above
-    image: qosi-fw
+        qosi-base: "service:base"     # "FROM qosi-base" uses the base image built above
 
   cls:
-    <<: *vnf
+    extends: base
+    image: qosi-cls
     build:
       context: ./vnfs/cls
       additional_contexts:
         qosi-base: "service:base"
-    image: qosi-cls
 
   pol:
-    <<: *vnf
+    extends: base
+    image: qosi-pol
     build:
       context: ./vnfs/pol
       additional_contexts:
         qosi-base: "service:base"
-    image: qosi-pol
 
   mon:
-    <<: *vnf
+    extends: base
+    image: qosi-mon
     build:
       context: ./vnfs/mon
       additional_contexts:
         qosi-base: "service:base"
-    image: qosi-mon
 
   prometheus:
     image: prom/prometheus
-    network_mode: host                # must reach 172.31.0.2 on the host side of the veth
+    network_mode: host                # reaches the VNFs over CORE's control network (172.16.0.0/24)
     volumes:
       - ./vnfs/mon/prometheus.yml:/etc/prometheus/prometheus.yml:ro
     restart: unless-stopped
