@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""Measures latency, jitter and loss live, so Grafana can show them.
+
+The other test scripts start this by themselves. To run it alone:
+  sudo python3 tests/latency.py (Ctrl+C to stop)
+"""
+import atexit
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "orchestrator"))
+import qosi
+
+PORT = 9101
+SRV_VOIP = "10.0.20.10"
+VIDEO_LOG = "/tmp/qosi_video.log"  # output of the iperf3 server that receives the video
+NAN = float("nan")
+
+# 10 pings per second, so these are 2 and 10 seconds
+REPLY_WAIT = 20
+LOSS_WINDOW = 100
+
+session = None
+values = {
+    "voip_latency_ms": NAN, "voip_jitter_ms": NAN, "voip_loss_percent": NAN,
+    "video_jitter_ms": NAN, "video_loss_percent": NAN,
+}
+
+
+class Handler(BaseHTTPRequestHandler):
+    """Prometheus reads the values from here."""
+
+    def do_GET(self):
+        body = "".join(f"qosi_{name} {value}\n" for name, value in values.items())
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; version=0.0.4")
+        self.end_headers()
+        self.wfile.write(body.encode())
+
+    def log_message(self, *args):
+        pass
+
+
+def average(numbers):
+    return sum(numbers) / len(numbers) if numbers else NAN
+
+
+def jitter(rtts):
+    return average([abs(a - b) for a, b in zip(rtts, rtts[1:])])
+
+
+def loss_percent(last_seq, received):
+    # the most recent pings don't count, their reply can still be on the way
+    end = last_seq - REPLY_WAIT
+    sent = range(max(1, end - LOSS_WINDOW + 1), end + 1)
+    if not sent:
+        return NAN
+    return 100 * sum(seq not in received for seq in sent) / len(sent)
+
+
+def read_ping(output):
+    """Updates the VoIP values every second."""
+    rtts = []
+    received = set()
+    last_seq = 0
+    last_update = time.monotonic()
+    for line in output:
+        seq = re.search(r"icmp_seq=(\d+)", line)
+        if not seq:
+            continue
+        seq = int(seq[1])
+        last_seq = max(last_seq, seq)
+
+        rtt = re.search(r"time=([\d.]+) ms", line)
+        if rtt:
+            received.add(seq)
+            # ping says 0 when the clock of the machine goes back
+            if float(rtt[1]) > 0:
+                rtts.append(float(rtt[1]))
+
+        if time.monotonic() - last_update >= 1:
+            values["voip_latency_ms"] = average(rtts)
+            values["voip_jitter_ms"] = jitter(rtts)
+            values["voip_loss_percent"] = loss_percent(last_seq, received)
+            rtts = []
+            last_update = time.monotonic()
+
+
+def watch_voip():
+    global session
+    while True:
+        session = qosi.find_session()
+        # -O also prints the pings that got no reply
+        ping = subprocess.Popen(["vcmd", "-c", f"{session}/c-voip", "--",
+                                 "ping", "-O", "-i", "0.1", "-s", "172", "-c", "6000", SRV_VOIP],
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        read_ping(ping.stdout)
+        for name in values:
+            if name.startswith("voip"):
+                values[name] = NAN
+        time.sleep(1)
+
+
+def stop_ping():
+    if session:
+        subprocess.run(["vcmd", "-c", f"{session}/c-voip", "--", "pkill", "-f", "ping -O"],
+                       capture_output=True)
+
+
+def read_iperf(line):
+    """Returns the jitter and loss of a line like "... 0.032 ms  3/690 (0.43%)"."""
+    m = re.search(r"([\d.]+) ms\s+(-?\d+)/(\d+) \(", line)
+    if not m or "receiver" in line or int(m[3]) == 0:
+        return None
+    return float(m[1]), max(0, 100 * int(m[2]) / int(m[3]))
+
+
+def watch_video():
+    position = os.path.getsize(VIDEO_LOG) if os.path.exists(VIDEO_LOG) else 0
+    idle = 0
+    while True:
+        time.sleep(1)
+        lines = []
+        if os.path.exists(VIDEO_LOG):
+            if os.path.getsize(VIDEO_LOG) < position:
+                position = 0  # the server restarted
+            with open(VIDEO_LOG) as f:
+                f.seek(position)
+                lines = f.read().splitlines()
+                position = f.tell()
+
+        reports = [r for r in map(read_iperf, lines) if r]
+        if reports:
+            values["video_jitter_ms"], values["video_loss_percent"] = reports[-1]
+            idle = 0
+        else:
+            idle += 1
+        if idle >= 3:
+            values["video_jitter_ms"] = values["video_loss_percent"] = NAN
+
+
+def start():
+    """Measures in the background. Returns False if another script is already doing it."""
+    try:
+        server = HTTPServer(("", PORT), Handler)
+    except OSError:
+        return False
+    for target in (server.serve_forever, watch_voip, watch_video):
+        threading.Thread(target=target, daemon=True).start()
+    atexit.register(stop_ping)
+    return True
+
+
+def main():
+    if os.geteuid() != 0:
+        sys.exit("Run with sudo.")
+    qosi.find_session()
+    if not start():
+        sys.exit("Already running.")
+    try:
+        while True:
+            time.sleep(1)
+            print("  ".join(f"{name} {value:.1f}" for name, value in values.items()), flush=True)
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

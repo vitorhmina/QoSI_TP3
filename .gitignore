@@ -1,5 +1,12 @@
 /results/*
+!/results/final/
+!/results/accuracy/
+!/results/load/
+!/results/loss/
+!/results/delay/
+!/results/tuning/
 *.pyc
 vnfs/cls/ml/model.joblib*
 vnfs/cls/ml/model.meta.json
 __pycache__/
+.DS_Store

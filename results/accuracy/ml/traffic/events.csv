@@ -1,0 +1,56 @@
+t,class,params,mbps,detail
+0.0,phase,calm,,
+16.8,bulk,TCP x1 cap 2M for 5s,2.08,retr 0
+19.9,voip,,,"RTT avg 21.415 max 32.939 ms, loss 0.125%"
+24.4,video,UDP 2.2M for 9s,2.2,loss 0.00% jitter 0.08ms
+39.8,phase,normal,,
+39.9,voip,,,"RTT avg 21.445 max 24.914 ms, loss 0.120555%"
+46.7,video,UDP 2.1M for 12s,2.1,loss 0.00% jitter 0.10ms
+50.4,bulk,TCP x1 cap 4M for 9s,1.94,retr 0
+58.1,video,UDP 5.1M for 7s,5.1,loss 0.00% jitter 0.09ms
+59.8,voip,,,"RTT avg 21.454 max 25.646 ms, loss 0.0606796%"
+66.7,phase,calm,,
+73.7,video,UDP 6.5M for 13s,6.5,loss 0.00% jitter 0.27ms
+78.1,bulk,TCP x1 cap none for 20s,13.27,retr 36
+79.6,voip,,,"RTT avg 21.767 max 29.848 ms, loss 0.143369%"
+97.8,video,UDP 2.4M for 11s,2.4,loss 0.00% jitter 0.10ms
+99.7,voip,,,"RTT avg 21.394 max 31.332 ms, loss 0.119617%"
+102.5,phase,busy,,
+104.2,bulk,TCP x1 cap 2M for 13s,2.01,retr 0
+116.3,video,UDP 6.8M for 8s,6.8,loss 0.00% jitter 0.32ms
+119.5,voip,,,"RTT avg 21.659 max 24.084 ms, loss 0.0671592%"
+120.4,phase,calm,,
+123.1,bulk,TCP x4 cap none for 16s,12.16,retr 166
+129.2,video,UDP 5.7M for 11s,5.7,loss 0.00% jitter 0.07ms
+139.4,voip,,,"RTT avg 21.459 max 23.187 ms, loss 0.0681199%"
+143.4,video,UDP 4.5M for 6s,4.5,loss 0.00% jitter 0.11ms
+143.6,bulk,TCP x1 cap 2M for 9s,2.09,retr 2
+145.2,phase,normal,,
+159.5,voip,,,"RTT avg 21.583 max 31.470 ms, loss 0.118624%"
+173.2,video,UDP 3.1M for 11s,3.1,loss 0.00% jitter 0.27ms
+178.0,bulk,TCP x3 cap 8M for 18s,15.09,retr 144
+179.3,voip,,,"RTT avg 21.987 max 36.513 ms, loss 0.0763359%"
+180.1,phase,calm,,
+190.6,video,UDP 7.2M for 13s,7.2,loss 0.00% jitter 0.25ms
+190.7,bulk,TCP x1 cap 4M for 10s,4.06,retr 0
+199.2,voip,,,"RTT avg 21.737 max 33.703 ms, loss 0.138313%"
+205.4,video,UDP 1.8M for 6s,1.8,loss 0.00% jitter 0.13ms
+210.8,bulk,TCP x1 cap 2M for 13s,2.01,retr 0
+218.9,phase,busy,,
+219.2,voip,,,"RTT avg 21.564 max 24.063 ms, loss 0.0716332%"
+222.2,video,UDP 0.8M for 8s,0.8,loss 0.00% jitter 0.11ms
+237.3,video,UDP 19.4M for 12s,19.4,loss 46.68% jitter 0.45ms
+239.1,voip,,,"RTT avg 21.937 max 36.477 ms, loss 0.145985%"
+250.8,phase,normal,,
+251.2,bulk,TCP x2 cap none for 25s,9.42,retr 115
+257.3,video,UDP 7.8M for 18s,7.8,loss 0.00% jitter 0.34ms
+259.0,voip,,,"RTT avg 22.042 max 26.165 ms, loss 0.0732601%"
+261.9,bulk,TCP x3 cap none for 8s,13.38,retr 62
+277.9,video,UDP 3.7M for 14s,3.7,loss 0.00% jitter 0.34ms
+278.6,phase,normal,,
+279.0,voip,,,"RTT avg 21.991 max 45.254 ms, loss 0.0737463%"
+284.4,bulk,TCP x2 cap 8M for 16s,14.46,retr 95
+289.2,video,UDP 4.9M for 6s,4.9,loss 0.00% jitter 0.37ms
+298.6,video,UDP 9.1M for 6s,9.1,loss 0.00% jitter 0.37ms
+298.9,voip,,,"RTT avg 21.862 max 39.515 ms, loss 0.0732064%"
+299.1,bulk,TCP x3 cap none for 11s,11.57,retr 103

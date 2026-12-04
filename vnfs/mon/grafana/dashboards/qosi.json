@@ -15,9 +15,8 @@
  },
  "panels": [
   {
-   "id": 1,
    "type": "row",
-   "title": "Overview",
+   "title": "VNFs",
    "collapsed": false,
    "gridPos": {
     "x": 0,
@@ -25,7 +24,8 @@
     "w": 24,
     "h": 1
    },
-   "panels": []
+   "panels": [],
+   "id": 1
   },
   {
    "id": 2,
@@ -39,7 +39,7 @@
    "gridPos": {
     "x": 0,
     "y": 1,
-    "w": 8,
+    "w": 24,
     "h": 4
    },
    "fieldConfig": {
@@ -81,21 +81,34 @@
   },
   {
    "id": 3,
-   "type": "stat",
-   "title": "Classifier mode",
-   "description": "rules, ml or collect (switched live with vnf.py mode).",
+   "type": "timeseries",
+   "title": "CPU per VNF",
+   "description": "Only the VNF programs. The work done by the Linux kernel isn't included.",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"
    },
    "gridPos": {
-    "x": 8,
-    "y": 1,
-    "w": 4,
-    "h": 4
+    "x": 0,
+    "y": 5,
+    "w": 12,
+    "h": 7
    },
    "fieldConfig": {
-    "defaults": {},
+    "defaults": {
+     "unit": "percentunit",
+     "custom": {
+      "lineInterpolation": "smooth",
+      "lineWidth": 2,
+      "showPoints": "never",
+      "fillOpacity": 10,
+      "gradientMode": "opacity",
+      "spanNulls": true,
+      "stacking": {
+       "mode": "none"
+      }
+     }
+    },
     "overrides": []
    },
    "targets": [
@@ -105,89 +118,53 @@
       "type": "prometheus",
       "uid": "prometheus"
      },
-     "expr": "qosi_cls_mode == 1",
-     "legendFormat": "{{mode}}"
+     "expr": "rate(process_cpu_seconds_total{job=\"qosi\"}[15s])",
+     "legendFormat": "{{vnf}}"
     }
    ],
    "options": {
-    "colorMode": "none",
-    "graphMode": "none",
-    "textMode": "name"
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "calcs": [
+      "mean",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
    }
   },
   {
    "id": 4,
-   "type": "stat",
-   "title": "Throughput after the chain",
-   "description": "",
+   "type": "timeseries",
+   "title": "Memory per VNF",
+   "description": "Only the VNF programs.",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"
    },
    "gridPos": {
     "x": 12,
-    "y": 1,
-    "w": 4,
-    "h": 4
+    "y": 5,
+    "w": 12,
+    "h": 7
    },
    "fieldConfig": {
     "defaults": {
-     "unit": "bps"
-    },
-    "overrides": []
-   },
-   "targets": [
-    {
-     "refId": "A",
-     "datasource": {
-      "type": "prometheus",
-      "uid": "prometheus"
-     },
-     "expr": "sum(rate(qosi_bytes_total[5s])) * 8",
-     "legendFormat": ""
-    }
-   ],
-   "options": {
-    "graphMode": "area",
-    "colorMode": "none"
-   }
-  },
-  {
-   "id": 5,
-   "type": "gauge",
-   "title": "Bottleneck utilisation (20 Mbit/s)",
-   "description": "",
-   "datasource": {
-    "type": "prometheus",
-    "uid": "prometheus"
-   },
-   "gridPos": {
-    "x": 16,
-    "y": 1,
-    "w": 4,
-    "h": 4
-   },
-   "fieldConfig": {
-    "defaults": {
-     "unit": "percentunit",
-     "min": 0,
-     "max": 1,
-     "thresholds": {
-      "mode": "absolute",
-      "steps": [
-       {
-        "color": "green",
-        "value": null
-       },
-       {
-        "color": "orange",
-        "value": 0.7
-       },
-       {
-        "color": "red",
-        "value": 0.95
-       }
-      ]
+     "unit": "bytes",
+     "custom": {
+      "lineInterpolation": "smooth",
+      "lineWidth": 2,
+      "showPoints": "never",
+      "fillOpacity": 10,
+      "gradientMode": "opacity",
+      "spanNulls": true,
+      "stacking": {
+       "mode": "none"
+      }
      }
     },
     "overrides": []
@@ -199,491 +176,42 @@
       "type": "prometheus",
       "uid": "prometheus"
      },
-     "expr": "sum(rate(qosi_bytes_total[5s])) * 8 / 20000000",
-     "legendFormat": ""
+     "expr": "process_resident_memory_bytes{job=\"qosi\"}",
+     "legendFormat": "{{vnf}}"
     }
-   ]
+   ],
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "calcs": [
+      "mean",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "type": "row",
+   "title": "Firewall",
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 12,
+    "w": 24,
+    "h": 1
+   },
+   "panels": [],
+   "id": 5
   },
   {
    "id": 6,
-   "type": "stat",
-   "title": "Blocked by the firewall (period)",
-   "description": "",
-   "datasource": {
-    "type": "prometheus",
-    "uid": "prometheus"
-   },
-   "gridPos": {
-    "x": 20,
-    "y": 1,
-    "w": 4,
-    "h": 4
-   },
-   "fieldConfig": {
-    "defaults": {
-     "unit": "short",
-     "thresholds": {
-      "mode": "absolute",
-      "steps": [
-       {
-        "color": "green",
-        "value": null
-       },
-       {
-        "color": "red",
-        "value": 1
-       }
-      ]
-     }
-    },
-    "overrides": []
-   },
-   "targets": [
-    {
-     "refId": "A",
-     "datasource": {
-      "type": "prometheus",
-      "uid": "prometheus"
-     },
-     "expr": "sum(increase(qosi_fw_packets_total{verdict=\"dropped\"}[$__range]))",
-     "legendFormat": ""
-    }
-   ],
-   "options": {
-    "colorMode": "background",
-    "graphMode": "none"
-   }
-  },
-  {
-   "id": 7,
-   "type": "row",
-   "title": "Monitoring (vnf-mon): what reaches the servers, per class",
-   "collapsed": false,
-   "gridPos": {
-    "x": 0,
-    "y": 5,
-    "w": 24,
-    "h": 1
-   },
-   "panels": []
-  },
-  {
-   "id": 8,
    "type": "timeseries",
-   "title": "Throughput per class (stacked)",
-   "description": "Measured after the whole chain, by DSCP. The top of the stack is the total on the 20 Mbit/s link.",
-   "datasource": {
-    "type": "prometheus",
-    "uid": "prometheus"
-   },
-   "gridPos": {
-    "x": 0,
-    "y": 6,
-    "w": 18,
-    "h": 10
-   },
-   "fieldConfig": {
-    "defaults": {
-     "unit": "bps",
-     "custom": {
-      "lineInterpolation": "smooth",
-      "lineWidth": 2,
-      "showPoints": "never",
-      "fillOpacity": 35,
-      "gradientMode": "opacity",
-      "spanNulls": true,
-      "stacking": {
-       "mode": "normal"
-      }
-     }
-    },
-    "overrides": [
-     {
-      "matcher": {
-       "id": "byName",
-       "options": "voip"
-      },
-      "properties": [
-       {
-        "id": "color",
-        "value": {
-         "mode": "fixed",
-         "fixedColor": "green"
-        }
-       }
-      ]
-     },
-     {
-      "matcher": {
-       "id": "byName",
-       "options": "video"
-      },
-      "properties": [
-       {
-        "id": "color",
-        "value": {
-         "mode": "fixed",
-         "fixedColor": "blue"
-        }
-       }
-      ]
-     },
-     {
-      "matcher": {
-       "id": "byName",
-       "options": "bulk"
-      },
-      "properties": [
-       {
-        "id": "color",
-        "value": {
-         "mode": "fixed",
-         "fixedColor": "orange"
-        }
-       }
-      ]
-     }
-    ]
-   },
-   "targets": [
-    {
-     "refId": "A",
-     "datasource": {
-      "type": "prometheus",
-      "uid": "prometheus"
-     },
-     "expr": "rate(qosi_bytes_total{traffic_class!=\"other\"}[15s]) * 8",
-     "legendFormat": "{{traffic_class}}"
-    }
-   ],
-   "options": {
-    "legend": {
-     "displayMode": "list",
-     "placement": "bottom",
-     "calcs": [
-      "mean",
-      "max"
-     ]
-    },
-    "tooltip": {
-     "mode": "multi",
-     "sort": "desc"
-    }
-   }
-  },
-  {
-   "id": 9,
-   "type": "bargauge",
-   "title": "Volume per class (period)",
-   "description": "",
-   "datasource": {
-    "type": "prometheus",
-    "uid": "prometheus"
-   },
-   "gridPos": {
-    "x": 18,
-    "y": 6,
-    "w": 6,
-    "h": 10
-   },
-   "fieldConfig": {
-    "defaults": {
-     "unit": "decbytes"
-    },
-    "overrides": [
-     {
-      "matcher": {
-       "id": "byName",
-       "options": "voip"
-      },
-      "properties": [
-       {
-        "id": "color",
-        "value": {
-         "mode": "fixed",
-         "fixedColor": "green"
-        }
-       }
-      ]
-     },
-     {
-      "matcher": {
-       "id": "byName",
-       "options": "video"
-      },
-      "properties": [
-       {
-        "id": "color",
-        "value": {
-         "mode": "fixed",
-         "fixedColor": "blue"
-        }
-       }
-      ]
-     },
-     {
-      "matcher": {
-       "id": "byName",
-       "options": "bulk"
-      },
-      "properties": [
-       {
-        "id": "color",
-        "value": {
-         "mode": "fixed",
-         "fixedColor": "orange"
-        }
-       }
-      ]
-     }
-    ]
-   },
-   "targets": [
-    {
-     "refId": "A",
-     "datasource": {
-      "type": "prometheus",
-      "uid": "prometheus"
-     },
-     "expr": "increase(qosi_bytes_total{traffic_class!=\"other\"}[$__range])",
-     "legendFormat": "{{traffic_class}}",
-     "instant": true,
-     "range": false
-    }
-   ],
-   "options": {
-    "orientation": "horizontal",
-    "displayMode": "gradient",
-    "showUnfilled": true
-   }
-  },
-  {
-   "id": 10,
-   "type": "timeseries",
-   "title": "Packets per second, per class",
-   "description": "For VoIP the sender rate is constant, so dips below it are lost packets.",
-   "datasource": {
-    "type": "prometheus",
-    "uid": "prometheus"
-   },
-   "gridPos": {
-    "x": 0,
-    "y": 16,
-    "w": 12,
-    "h": 9
-   },
-   "fieldConfig": {
-    "defaults": {
-     "unit": "pps",
-     "custom": {
-      "lineInterpolation": "smooth",
-      "lineWidth": 2,
-      "showPoints": "never",
-      "fillOpacity": 10,
-      "gradientMode": "opacity",
-      "spanNulls": true,
-      "stacking": {
-       "mode": "none"
-      }
-     }
-    },
-    "overrides": [
-     {
-      "matcher": {
-       "id": "byName",
-       "options": "voip"
-      },
-      "properties": [
-       {
-        "id": "color",
-        "value": {
-         "mode": "fixed",
-         "fixedColor": "green"
-        }
-       }
-      ]
-     },
-     {
-      "matcher": {
-       "id": "byName",
-       "options": "video"
-      },
-      "properties": [
-       {
-        "id": "color",
-        "value": {
-         "mode": "fixed",
-         "fixedColor": "blue"
-        }
-       }
-      ]
-     },
-     {
-      "matcher": {
-       "id": "byName",
-       "options": "bulk"
-      },
-      "properties": [
-       {
-        "id": "color",
-        "value": {
-         "mode": "fixed",
-         "fixedColor": "orange"
-        }
-       }
-      ]
-     }
-    ]
-   },
-   "targets": [
-    {
-     "refId": "A",
-     "datasource": {
-      "type": "prometheus",
-      "uid": "prometheus"
-     },
-     "expr": "rate(qosi_packets_total{traffic_class!=\"other\"}[15s])",
-     "legendFormat": "{{traffic_class}}"
-    }
-   ],
-   "options": {
-    "legend": {
-     "displayMode": "list",
-     "placement": "bottom",
-     "calcs": [
-      "mean",
-      "max"
-     ]
-    },
-    "tooltip": {
-     "mode": "multi",
-     "sort": "desc"
-    }
-   }
-  },
-  {
-   "id": 11,
-   "type": "timeseries",
-   "title": "Share of the bottleneck per class",
-   "description": "",
-   "datasource": {
-    "type": "prometheus",
-    "uid": "prometheus"
-   },
-   "gridPos": {
-    "x": 12,
-    "y": 16,
-    "w": 12,
-    "h": 9
-   },
-   "fieldConfig": {
-    "defaults": {
-     "unit": "percentunit",
-     "min": 0,
-     "max": 1,
-     "custom": {
-      "lineInterpolation": "smooth",
-      "lineWidth": 2,
-      "showPoints": "never",
-      "fillOpacity": 10,
-      "gradientMode": "opacity",
-      "spanNulls": true,
-      "stacking": {
-       "mode": "none"
-      }
-     }
-    },
-    "overrides": [
-     {
-      "matcher": {
-       "id": "byName",
-       "options": "voip"
-      },
-      "properties": [
-       {
-        "id": "color",
-        "value": {
-         "mode": "fixed",
-         "fixedColor": "green"
-        }
-       }
-      ]
-     },
-     {
-      "matcher": {
-       "id": "byName",
-       "options": "video"
-      },
-      "properties": [
-       {
-        "id": "color",
-        "value": {
-         "mode": "fixed",
-         "fixedColor": "blue"
-        }
-       }
-      ]
-     },
-     {
-      "matcher": {
-       "id": "byName",
-       "options": "bulk"
-      },
-      "properties": [
-       {
-        "id": "color",
-        "value": {
-         "mode": "fixed",
-         "fixedColor": "orange"
-        }
-       }
-      ]
-     }
-    ]
-   },
-   "targets": [
-    {
-     "refId": "A",
-     "datasource": {
-      "type": "prometheus",
-      "uid": "prometheus"
-     },
-     "expr": "rate(qosi_bytes_total{traffic_class!=\"other\"}[15s]) * 8 / 20000000",
-     "legendFormat": "{{traffic_class}}"
-    }
-   ],
-   "options": {
-    "legend": {
-     "displayMode": "list",
-     "placement": "bottom",
-     "calcs": [
-      "mean",
-      "max"
-     ]
-    },
-    "tooltip": {
-     "mode": "multi",
-     "sort": "desc"
-    }
-   }
-  },
-  {
-   "id": 12,
-   "type": "row",
-   "title": "Access control (vnf-fw)",
-   "collapsed": false,
-   "gridPos": {
-    "x": 0,
-    "y": 25,
-    "w": 24,
-    "h": 1
-   },
-   "panels": []
-  },
-  {
-   "id": 13,
-   "type": "timeseries",
-   "title": "Allowed vs dropped packets/s",
+   "title": "Allowed and blocked packets",
    "description": "Default-deny whitelist: anything not listed is dropped (e.g. atk).",
    "datasource": {
     "type": "prometheus",
@@ -691,9 +219,9 @@
    },
    "gridPos": {
     "x": 0,
-    "y": 26,
-    "w": 16,
-    "h": 9
+    "y": 13,
+    "w": 13,
+    "h": 8
    },
    "fieldConfig": {
     "defaults": {
@@ -770,19 +298,19 @@
    }
   },
   {
-   "id": 14,
+   "id": 7,
    "type": "bargauge",
-   "title": "New flows accepted per service (period)",
+   "title": "New flows allowed",
    "description": "",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"
    },
    "gridPos": {
-    "x": 16,
-    "y": 26,
-    "w": 8,
-    "h": 9
+    "x": 13,
+    "y": 13,
+    "w": 7,
+    "h": 8
    },
    "fieldConfig": {
     "defaults": {
@@ -810,32 +338,82 @@
    }
   },
   {
-   "id": 15,
+   "id": 8,
+   "type": "stat",
+   "title": "Packets blocked",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 20,
+    "y": 13,
+    "w": 4,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "red",
+        "value": 1
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum(increase(qosi_fw_packets_total{verdict=\"dropped\"}[$__range]))",
+     "legendFormat": ""
+    }
+   ],
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none"
+   }
+  },
+  {
    "type": "row",
-   "title": "Classification and marking (vnf-cls)",
+   "title": "Classifier",
    "collapsed": false,
    "gridPos": {
     "x": 0,
-    "y": 35,
+    "y": 21,
     "w": 24,
     "h": 1
    },
-   "panels": []
+   "panels": [],
+   "id": 9
   },
   {
-   "id": 16,
+   "id": 10,
    "type": "timeseries",
-   "title": "Packets marked per class/s",
-   "description": "DSCP set in the kernel: EF (voip), AF31 (video), DF (bulk). 'observing' = flows the ML mode is still watching (sent as DF).",
+   "title": "Packets marked per class",
+   "description": "DSCP codes written by the classifier: EF for VoIP, AF31 for video, DF for bulk.",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"
    },
    "gridPos": {
     "x": 0,
-    "y": 36,
-    "w": 16,
-    "h": 9
+    "y": 22,
+    "w": 12,
+    "h": 8
    },
    "fieldConfig": {
     "defaults": {
@@ -897,21 +475,6 @@
         }
        }
       ]
-     },
-     {
-      "matcher": {
-       "id": "byName",
-       "options": "observing"
-      },
-      "properties": [
-       {
-        "id": "color",
-        "value": {
-         "mode": "fixed",
-         "fixedColor": "purple"
-        }
-       }
-      ]
      }
     ]
    },
@@ -922,7 +485,7 @@
       "type": "prometheus",
       "uid": "prometheus"
      },
-     "expr": "rate(qosi_cls_marked_packets_total[15s])",
+     "expr": "rate(qosi_cls_marked_packets_total{traffic_class!=\"observing\"}[15s])",
      "legendFormat": "{{traffic_class}}"
     }
    ],
@@ -942,76 +505,19 @@
    }
   },
   {
-   "id": 17,
-   "type": "stat",
-   "title": "ML live accuracy (period)",
-   "description": "ML decisions checked against the true class of each flow (ml mode only).",
-   "datasource": {
-    "type": "prometheus",
-    "uid": "prometheus"
-   },
-   "gridPos": {
-    "x": 16,
-    "y": 36,
-    "w": 8,
-    "h": 4
-   },
-   "fieldConfig": {
-    "defaults": {
-     "unit": "percentunit",
-     "min": 0,
-     "max": 1,
-     "noValue": "not in ml mode",
-     "thresholds": {
-      "mode": "absolute",
-      "steps": [
-       {
-        "color": "red",
-        "value": null
-       },
-       {
-        "color": "orange",
-        "value": 0.9
-       },
-       {
-        "color": "green",
-        "value": 0.97
-       }
-      ]
-     }
-    },
-    "overrides": []
-   },
-   "targets": [
-    {
-     "refId": "A",
-     "datasource": {
-      "type": "prometheus",
-      "uid": "prometheus"
-     },
-     "expr": "sum(increase(qosi_cls_ml_decisions_total{result=\"correct\"}[$__range])) / sum(increase(qosi_cls_ml_decisions_total[$__range]))",
-     "legendFormat": ""
-    }
-   ],
-   "options": {
-    "colorMode": "background",
-    "graphMode": "none"
-   }
-  },
-  {
-   "id": 18,
+   "id": 11,
    "type": "bargauge",
-   "title": "Flows classified per class (period)",
+   "title": "Flows per class",
    "description": "",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"
    },
    "gridPos": {
-    "x": 16,
-    "y": 40,
-    "w": 8,
-    "h": 5
+    "x": 12,
+    "y": 22,
+    "w": 7,
+    "h": 8
    },
    "fieldConfig": {
     "defaults": {
@@ -1085,230 +591,115 @@
    }
   },
   {
-   "id": 19,
+   "id": 12,
+   "type": "stat",
+   "title": "Mode",
+   "description": "rules, ml or collect (switched live with vnf.py mode).",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 19,
+    "y": 22,
+    "w": 5,
+    "h": 4
+   },
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "qosi_cls_mode == 1",
+     "legendFormat": "{{mode}}"
+    }
+   ],
+   "options": {
+    "colorMode": "none",
+    "graphMode": "none",
+    "textMode": "name"
+   }
+  },
+  {
+   "id": 13,
+   "type": "stat",
+   "title": "ML accuracy",
+   "description": "ML decisions checked against the true class of each flow (ml mode only).",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 19,
+    "y": 26,
+    "w": 5,
+    "h": 4
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "min": 0,
+     "max": 1,
+     "noValue": "not in ml mode",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 0.9
+       },
+       {
+        "color": "green",
+        "value": 0.97
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum(increase(qosi_cls_ml_decisions_total{result=\"correct\"}[$__range])) / sum(increase(qosi_cls_ml_decisions_total[$__range]))",
+     "legendFormat": ""
+    }
+   ],
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none"
+   }
+  },
+  {
    "type": "row",
-   "title": "Policing and scheduling (vnf-pol, HTB at 19 Mbit/s)",
+   "title": "Policer",
    "collapsed": false,
    "gridPos": {
     "x": 0,
-    "y": 45,
+    "y": 30,
     "w": 24,
     "h": 1
    },
-   "panels": []
+   "panels": [],
+   "id": 14
   },
   {
-   "id": 20,
+   "id": 15,
    "type": "timeseries",
-   "title": "Sent per class",
-   "description": "What the scheduler lets out of each class queue.",
-   "datasource": {
-    "type": "prometheus",
-    "uid": "prometheus"
-   },
-   "gridPos": {
-    "x": 0,
-    "y": 46,
-    "w": 12,
-    "h": 9
-   },
-   "fieldConfig": {
-    "defaults": {
-     "unit": "bps",
-     "custom": {
-      "lineInterpolation": "smooth",
-      "lineWidth": 2,
-      "showPoints": "never",
-      "fillOpacity": 10,
-      "gradientMode": "opacity",
-      "spanNulls": true,
-      "stacking": {
-       "mode": "none"
-      }
-     }
-    },
-    "overrides": [
-     {
-      "matcher": {
-       "id": "byName",
-       "options": "voip"
-      },
-      "properties": [
-       {
-        "id": "color",
-        "value": {
-         "mode": "fixed",
-         "fixedColor": "green"
-        }
-       }
-      ]
-     },
-     {
-      "matcher": {
-       "id": "byName",
-       "options": "video"
-      },
-      "properties": [
-       {
-        "id": "color",
-        "value": {
-         "mode": "fixed",
-         "fixedColor": "blue"
-        }
-       }
-      ]
-     },
-     {
-      "matcher": {
-       "id": "byName",
-       "options": "bulk"
-      },
-      "properties": [
-       {
-        "id": "color",
-        "value": {
-         "mode": "fixed",
-         "fixedColor": "orange"
-        }
-       }
-      ]
-     }
-    ]
-   },
-   "targets": [
-    {
-     "refId": "A",
-     "datasource": {
-      "type": "prometheus",
-      "uid": "prometheus"
-     },
-     "expr": "rate(qosi_pol_sent_bytes_total[15s]) * 8",
-     "legendFormat": "{{traffic_class}}"
-    }
-   ],
-   "options": {
-    "legend": {
-     "displayMode": "list",
-     "placement": "bottom",
-     "calcs": [
-      "mean",
-      "max"
-     ]
-    },
-    "tooltip": {
-     "mode": "multi",
-     "sort": "desc"
-    }
-   }
-  },
-  {
-   "id": 21,
-   "type": "timeseries",
-   "title": "Drops per class/s",
-   "description": "Packets the policer/scheduler discarded: a class above its share loses packets here.",
-   "datasource": {
-    "type": "prometheus",
-    "uid": "prometheus"
-   },
-   "gridPos": {
-    "x": 12,
-    "y": 46,
-    "w": 12,
-    "h": 9
-   },
-   "fieldConfig": {
-    "defaults": {
-     "unit": "pps",
-     "custom": {
-      "lineInterpolation": "smooth",
-      "lineWidth": 2,
-      "showPoints": "never",
-      "fillOpacity": 10,
-      "gradientMode": "opacity",
-      "spanNulls": true,
-      "stacking": {
-       "mode": "none"
-      }
-     }
-    },
-    "overrides": [
-     {
-      "matcher": {
-       "id": "byName",
-       "options": "voip"
-      },
-      "properties": [
-       {
-        "id": "color",
-        "value": {
-         "mode": "fixed",
-         "fixedColor": "green"
-        }
-       }
-      ]
-     },
-     {
-      "matcher": {
-       "id": "byName",
-       "options": "video"
-      },
-      "properties": [
-       {
-        "id": "color",
-        "value": {
-         "mode": "fixed",
-         "fixedColor": "blue"
-        }
-       }
-      ]
-     },
-     {
-      "matcher": {
-       "id": "byName",
-       "options": "bulk"
-      },
-      "properties": [
-       {
-        "id": "color",
-        "value": {
-         "mode": "fixed",
-         "fixedColor": "orange"
-        }
-       }
-      ]
-     }
-    ]
-   },
-   "targets": [
-    {
-     "refId": "A",
-     "datasource": {
-      "type": "prometheus",
-      "uid": "prometheus"
-     },
-     "expr": "rate(qosi_pol_dropped_packets_total[15s])",
-     "legendFormat": "{{traffic_class}}"
-    }
-   ],
-   "options": {
-    "legend": {
-     "displayMode": "list",
-     "placement": "bottom",
-     "calcs": [
-      "mean",
-      "max"
-     ]
-    },
-    "tooltip": {
-     "mode": "multi",
-     "sort": "desc"
-    }
-   }
-  },
-  {
-   "id": 22,
-   "type": "timeseries",
-   "title": "Queue backlog per class",
+   "title": "Packets waiting in each queue",
    "description": "Packets waiting in each class queue. VoIP (priority 0) should stay near 0; its delay comes from here.",
    "datasource": {
     "type": "prometheus",
@@ -1316,9 +707,9 @@
    },
    "gridPos": {
     "x": 0,
-    "y": 55,
-    "w": 16,
-    "h": 9
+    "y": 31,
+    "w": 12,
+    "h": 8
    },
    "fieldConfig": {
     "defaults": {
@@ -1410,19 +801,123 @@
    }
   },
   {
-   "id": 23,
+   "id": 16,
+   "type": "timeseries",
+   "title": "Packets dropped per class",
+   "description": "Packets the policer/scheduler discarded: a class above its share loses packets here.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 31,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "pps",
+     "custom": {
+      "lineInterpolation": "smooth",
+      "lineWidth": 2,
+      "showPoints": "never",
+      "fillOpacity": 10,
+      "gradientMode": "opacity",
+      "spanNulls": true,
+      "stacking": {
+       "mode": "none"
+      }
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "voip"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "green"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "video"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "blue"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "bulk"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "orange"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "rate(qosi_pol_dropped_packets_total[15s])",
+     "legendFormat": "{{traffic_class}}"
+    }
+   ],
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "calcs": [
+      "mean",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "id": 17,
    "type": "bargauge",
-   "title": "Configured class rates (HTB)",
+   "title": "Guaranteed speed and limit",
    "description": "HTB settings per class: the guaranteed rate, and the most it can borrow when the link is free.",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"
    },
    "gridPos": {
-    "x": 16,
-    "y": 55,
-    "w": 8,
-    "h": 9
+    "x": 0,
+    "y": 39,
+    "w": 24,
+    "h": 6
    },
    "fieldConfig": {
     "defaults": {
@@ -1507,6 +1002,631 @@
     "displayMode": "gradient",
     "showUnfilled": true
    }
+  },
+  {
+   "type": "row",
+   "title": "Monitor",
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 45,
+    "w": 24,
+    "h": 1
+   },
+   "panels": [],
+   "id": 18
+  },
+  {
+   "id": 19,
+   "type": "timeseries",
+   "title": "Speed per class",
+   "description": "Measured after the whole chain. When the link is full, bulk should slow down first.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 46,
+    "w": 13,
+    "h": 9
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "bps",
+     "custom": {
+      "lineInterpolation": "smooth",
+      "lineWidth": 2,
+      "showPoints": "never",
+      "fillOpacity": 10,
+      "gradientMode": "opacity",
+      "spanNulls": true,
+      "stacking": {
+       "mode": "none"
+      }
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "voip"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "green"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "video"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "blue"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "bulk"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "orange"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "rate(qosi_bytes_total{traffic_class!=\"other\"}[15s]) * 8",
+     "legendFormat": "{{traffic_class}}"
+    }
+   ],
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "calcs": [
+      "mean",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "id": 20,
+   "type": "bargauge",
+   "title": "Data sent per class",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 13,
+    "y": 46,
+    "w": 7,
+    "h": 9
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "decbytes"
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "voip"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "green"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "video"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "blue"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "bulk"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "orange"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "increase(qosi_bytes_total{traffic_class!=\"other\"}[$__range])",
+     "legendFormat": "{{traffic_class}}",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "options": {
+    "orientation": "horizontal",
+    "displayMode": "gradient",
+    "showUnfilled": true
+   }
+  },
+  {
+   "id": 21,
+   "type": "stat",
+   "title": "Total speed",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 20,
+    "y": 46,
+    "w": 4,
+    "h": 4
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "bps"
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum(rate(qosi_bytes_total[5s])) * 8",
+     "legendFormat": ""
+    }
+   ],
+   "options": {
+    "graphMode": "area",
+    "colorMode": "none"
+   }
+  },
+  {
+   "id": 22,
+   "type": "gauge",
+   "title": "Link in use",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 20,
+    "y": 50,
+    "w": 4,
+    "h": 5
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "min": 0,
+     "max": 1,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 0.7
+       },
+       {
+        "color": "red",
+        "value": 0.95
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "sum(rate(qosi_bytes_total[5s])) * 8 / 20000000",
+     "legendFormat": ""
+    }
+   ]
+  },
+  {
+   "type": "row",
+   "title": "VoIP quality",
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 55,
+    "w": 24,
+    "h": 1
+   },
+   "panels": [],
+   "id": 23
+  },
+  {
+   "id": 24,
+   "type": "timeseries",
+   "title": "VoIP latency",
+   "description": "Time for a VoIP packet to go and come back. Only while a test is running.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 56,
+    "w": 10,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ms",
+     "custom": {
+      "lineInterpolation": "smooth",
+      "lineWidth": 2,
+      "showPoints": "never",
+      "fillOpacity": 10,
+      "gradientMode": "opacity",
+      "spanNulls": false,
+      "stacking": {
+       "mode": "none"
+      }
+     },
+     "min": 0,
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "green"
+     }
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "qosi_voip_latency_ms",
+     "legendFormat": "latency"
+    }
+   ],
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "calcs": [
+      "mean",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "id": 25,
+   "type": "timeseries",
+   "title": "VoIP jitter",
+   "description": "How much the latency changes from packet to packet. Only while a test is running.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 10,
+    "y": 56,
+    "w": 10,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ms",
+     "custom": {
+      "lineInterpolation": "smooth",
+      "lineWidth": 2,
+      "showPoints": "never",
+      "fillOpacity": 10,
+      "gradientMode": "opacity",
+      "spanNulls": false,
+      "stacking": {
+       "mode": "none"
+      }
+     },
+     "min": 0,
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "green"
+     }
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "qosi_voip_jitter_ms",
+     "legendFormat": "jitter"
+    }
+   ],
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "calcs": [
+      "mean",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "type": "stat",
+   "title": "VoIP loss",
+   "description": "Packets with no reply in the last 10 seconds. Only while a test is running.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percent",
+     "decimals": 1,
+     "noValue": "-",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 1
+       },
+       {
+        "color": "red",
+        "value": 3
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "colorMode": "value",
+    "graphMode": "area"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "qosi_voip_loss_percent",
+     "legendFormat": "VoIP loss"
+    }
+   ],
+   "gridPos": {
+    "x": 20,
+    "y": 56,
+    "w": 4,
+    "h": 8
+   },
+   "id": 26
+  },
+  {
+   "type": "row",
+   "title": "Video quality",
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 64,
+    "w": 24,
+    "h": 1
+   },
+   "panels": [],
+   "id": 27
+  },
+  {
+   "id": 28,
+   "type": "timeseries",
+   "title": "Video loss",
+   "description": "Video packets that never arrived. Only while video is being sent.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 65,
+    "w": 20,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percent",
+     "custom": {
+      "lineInterpolation": "smooth",
+      "lineWidth": 2,
+      "showPoints": "never",
+      "fillOpacity": 10,
+      "gradientMode": "opacity",
+      "spanNulls": false,
+      "stacking": {
+       "mode": "none"
+      }
+     },
+     "min": 0,
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "blue"
+     }
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "qosi_video_loss_percent",
+     "legendFormat": "loss"
+    }
+   ],
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "calcs": [
+      "mean",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "type": "stat",
+   "title": "Video jitter",
+   "description": "How much the time between video packets changes. Only while video is being sent.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ms",
+     "decimals": 1,
+     "noValue": "-",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 10
+       },
+       {
+        "color": "red",
+        "value": 30
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "colorMode": "value",
+    "graphMode": "area"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "qosi_video_jitter_ms",
+     "legendFormat": "Video jitter"
+    }
+   ],
+   "gridPos": {
+    "x": 20,
+    "y": 65,
+    "w": 4,
+    "h": 8
+   },
+   "id": 29
   }
  ]
 }

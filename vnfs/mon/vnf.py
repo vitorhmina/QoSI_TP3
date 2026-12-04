@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Monitoring VNF: per-DSCP-class counters, CSV and Prometheus metrics.
-Usage: python3 /app/vnf.py on|off|status|metrics|logs
+"""Monitor VNF: counts the traffic of each class after it leaves the policer.
+
+Usage: vnf.py on|off|status|metrics|logs
 """
 import socket
 import struct
@@ -12,38 +13,37 @@ import urllib.request
 
 LOGFILE = "/var/log/mon.log"
 CSVFILE = "/var/log/mon.csv"
-IF = "eth0"          # traffic arriving from pol = forward direction, after shaping
+IF = "eth0"
 PORT = 9100
-NAMES = {46: "voip", 26: "video", 0: "bulk"}
-ORDER = ["voip", "video", "bulk", "other"]
+DSCP = {46: "voip", 26: "video", 0: "bulk"}
+CLASSES = ["voip", "video", "bulk", "other"]
 
-_lock = threading.Lock()
+log_lock = threading.Lock()
 
 
 def emit(line):
-    with _lock:
+    with log_lock:
         with open(LOGFILE, "a") as f:
             f.write(line + "\n")
         try:
-            with open("/proc/1/fd/1", "w") as out:   # shows up in `docker logs`
+            # so it also shows up in docker logs
+            with open("/proc/1/fd/1", "w") as out:
                 out.write(line + "\n")
         except OSError:
             pass
 
 
-def stop_daemon():
-    subprocess.run(["pkill", "-f", "vnf.py daemon"], capture_output=True)
-
-
 def off():
-    stop_daemon()
+    subprocess.run(["pkill", "-f", "vnf.py daemon"], capture_output=True)
     emit("mon: off")
 
 
 def on():
     off()
-    time.sleep(0.5)   # let the old metrics port close
-    header = ["time"] + [f"{c}_{m}" for c in ORDER for m in ("mbps", "pkts")]
+    time.sleep(0.5)
+    header = ["time"]
+    for c in CLASSES:
+        header += [f"{c}_mbps", f"{c}_pkts"]
     with open(CSVFILE, "w") as f:
         f.write(",".join(header) + "\n")
     subprocess.Popen([sys.executable, "/app/vnf.py", "daemon"],
@@ -57,12 +57,12 @@ def capture(counts, lock):
     s.bind((IF, 0))
     while True:
         data, addr = s.recvfrom(65535)
-        # addr[2] == 0 means the frame was addressed to us (incoming on eth0)
+        # only IPv4 packets coming in (packet type 0)
         if addr[2] != 0 or len(data) < 34 or data[12:14] != b"\x08\x00":
             continue
         tos = data[15]
         length = struct.unpack("!H", data[16:18])[0]
-        cls = NAMES.get(tos >> 2, "other")
+        cls = DSCP.get(tos >> 2, "other")
         with lock:
             counts[cls][0] += 1
             counts[cls][1] += length
@@ -70,9 +70,10 @@ def capture(counts, lock):
 
 def daemon():
     from prometheus_client import Counter, Gauge, start_http_server
-    pk = Counter("qosi_packets", "Packets seen after the chain", ["traffic_class"])
-    by = Counter("qosi_bytes", "Bytes seen after the chain", ["traffic_class"])
+    packets = Counter("qosi_packets", "Packets seen after the chain", ["traffic_class"])
+    total_bytes = Counter("qosi_bytes", "Bytes seen after the chain", ["traffic_class"])
     rate = Gauge("qosi_rate_mbps", "Rate over the last second", ["traffic_class"])
+    # after a restart the old process can still be using the port
     for _ in range(20):
         try:
             start_http_server(PORT)
@@ -80,26 +81,27 @@ def daemon():
         except OSError:
             time.sleep(0.5)
 
-    counts = {c: [0, 0] for c in ORDER}
+    counts = {c: [0, 0] for c in CLASSES}
     lock = threading.Lock()
     threading.Thread(target=capture, args=(counts, lock), daemon=True).start()
     emit("mon: sampler started")
 
-    prev = {c: [0, 0] for c in ORDER}
+    prev = {c: [0, 0] for c in CLASSES}
     while True:
         time.sleep(1)
         with lock:
             now = {c: list(v) for c, v in counts.items()}
         row = [f"{time.time():.0f}"]
-        for c in ORDER:
-            dp, db = now[c][0] - prev[c][0], now[c][1] - prev[c][1]
-            mbps = db * 8 / 1e6
-            pk.labels(c).inc(dp)
-            by.labels(c).inc(db)
+        for c in CLASSES:
+            new_packets = now[c][0] - prev[c][0]
+            new_bytes = now[c][1] - prev[c][1]
+            mbps = new_bytes * 8 / 1e6
+            packets.labels(c).inc(new_packets)
+            total_bytes.labels(c).inc(new_bytes)
             rate.labels(c).set(mbps)
-            row += [f"{mbps:.3f}", str(dp)]
-            if dp:
-                emit(f"{time.strftime('%H:%M:%S')} {c:5} {mbps:7.3f} Mbit/s  {dp} pkts")
+            row += [f"{mbps:.3f}", str(new_packets)]
+            if new_packets:
+                emit(f"{time.strftime('%H:%M:%S')} {c:5} {mbps:7.3f} Mbit/s  {new_packets} pkts")
         with open(CSVFILE, "a") as f:
             f.write(",".join(row) + "\n")
         prev = now
@@ -107,11 +109,13 @@ def daemon():
 
 def metrics():
     body = urllib.request.urlopen(f"http://127.0.0.1:{PORT}/metrics", timeout=3).read().decode()
-    print("\n".join(l for l in body.splitlines() if l.startswith("qosi_")))
+    for line in body.splitlines():
+        if line.startswith("qosi_"):
+            print(line)
 
 
 def status():
-    print(f"--- {CSVFILE} (last 5 rows)")
+    print(f"--- {CSVFILE} (last 5 rows)", flush=True)
     subprocess.run(["tail", "-n", "5", CSVFILE])
     print("--- metrics")
     try:

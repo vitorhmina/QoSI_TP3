@@ -1,0 +1,10 @@
+PING 10.0.20.10 (10.0.20.10) 56(84) bytes of data.
+64 bytes from 10.0.20.10: icmp_seq=1 ttl=58 time=20.8 ms
+64 bytes from 10.0.20.10: icmp_seq=2 ttl=58 time=20.9 ms
+64 bytes from 10.0.20.10: icmp_seq=3 ttl=58 time=21.1 ms
+
+--- 10.0.20.10 ping statistics ---
+3 packets transmitted, 3 received, 0% packet loss, time 1998ms
+rtt min/avg/max/mdev = 20.787/20.936/21.125/0.140 ms
+
+RESULT: passed

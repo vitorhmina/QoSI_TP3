@@ -11,5 +11,5 @@ COPY ml/ /app/ml/
 RUN sed -i 's/\r$//' /app/entrypoint.sh /app/bashrc.sh \
     && chmod +x /app/entrypoint.sh \
     && cat /app/bashrc.sh >> /root/.bashrc \
-    && python3 /app/ml/train.py --quiet    # default model: synthetic flows + ml/data/*.csv
+    && python3 /app/ml/train.py --quiet
 ENTRYPOINT ["/app/entrypoint.sh"]

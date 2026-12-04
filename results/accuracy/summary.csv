@@ -1,0 +1,3 @@
+mode,seed,duration,flows,accuracy,voip_n,voip_precision,voip_recall,voip_f1,video_n,video_precision,video_recall,video_f1,bulk_n,bulk_precision,bulk_recall,bulk_f1,macro_f1
+rules,42,300,86,1.0,15,1.0,1.0,1.0,17,1.0,1.0,1.0,54,1.0,1.0,1.0,1.0
+ml,42,300,86,1.0,15,1.0,1.0,1.0,17,1.0,1.0,1.0,54,1.0,1.0,1.0,1.0

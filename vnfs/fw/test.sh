@@ -1,8 +1,10 @@
 #!/bin/bash
-# Isolated test of the firewall VNF. Run with: sudo bash vnfs/fw/test.sh
+# Usage: sudo bash vnfs/fw/test.sh
 S=$(ls -td /tmp/pycore.* | head -1)
 r() { vcmd -c $S/$1 -- "${@:2}"; }
-check() {  # check <expected pass|block> <description> <command...>
+
+# check <pass|block> <description> <command>
+check() {
     local exp=$1 desc=$2; shift 2
     if "$@" >/dev/null 2>&1; then got=pass; else got=block; fi
     [ "$got" = "$exp" ] && echo "OK   $desc ($got)" || echo "FAIL $desc (expected $exp, got $got)"

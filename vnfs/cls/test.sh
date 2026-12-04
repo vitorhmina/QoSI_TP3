@@ -1,11 +1,8 @@
 #!/bin/bash
-# Isolated test of the classifier VNF. Run with: sudo bash vnfs/cls/test.sh [all|rules|ml]
-#   rules  the class is decided on the first packet of each flow
-#   ml     model loaded, live switch from rules (same daemon), BE while observed, class after it
+# Usage: sudo bash vnfs/cls/test.sh [all|rules|ml]
 WHAT=${1:-all}
 case $WHAT in all|rules|ml) ;; *) echo "Usage: sudo bash vnfs/cls/test.sh [all|rules|ml]"; exit 1;; esac
 
-# --- checks that traffic can go through vnf-cls before testing anything
 [ "$(id -u)" -eq 0 ] || { echo "Run with sudo"; exit 1; }
 S=$(ls -td /tmp/pycore.* 2>/dev/null | head -1)
 [ -n "$S" ] || { echo "No CORE session: open topology/chain.xml and press play"; exit 1; }
@@ -16,10 +13,11 @@ r r1 ip route get 10.0.20.10 2>/dev/null | grep -q "via 10.0.100.2" \
     || { echo "Traffic is not going through the VNF chain (bypass active or routes missing):"\
 " sudo python3 orchestrator/qosi.py chain"; exit 1; }
 
-# --- helpers
 CAP=/tmp/cls_cap.txt
 TOS=()
-capture() {   # capture <packets> <tcpdump filter> <traffic command...>  -> TOS = tos of each packet
+
+# capture <packets> <tcpdump filter> <command>, saves the tos of each packet in TOS
+capture() {
     local n=$1 filt=$2; shift 2
     docker exec vnf-cls timeout 8 tcpdump -ni eth1 -v -c "$n" "$filt" > $CAP 2>&1 &
     local pid=$!
@@ -28,7 +26,9 @@ capture() {   # capture <packets> <tcpdump filter> <traffic command...>  -> TOS 
     wait $pid
     TOS=($(grep -o 'tos 0x[0-9a-f]*' $CAP | cut -d' ' -f2))
 }
-check() {     # check <description> <expected tos> <got tos>
+
+# check <description> <expected tos> <tos>
+check() {
     [ "$3" = "$2" ] && echo "OK   $1 (tos $3)" || echo "FAIL $1 (expected $2, got ${3:-nothing})"
 }
 ok()   { echo "OK   $*"; }
@@ -38,7 +38,6 @@ docker exec vnf-cls python3 /app/vnf.py on rules > /dev/null
 r srv-video iperf3 -s -D -p 5301
 r srv-bulk  iperf3 -s -D -p 5301
 
-# --- rules: the class is decided on the first packet of each flow
 if [ "$WHAT" != ml ]; then
     echo "--- rules"
     capture 1 "icmp and src 10.0.1.10" r c-voip ping -c 3 -W 1 10.0.20.10
@@ -51,7 +50,6 @@ if [ "$WHAT" != ml ]; then
     check "bulk  TCP   -> BE" 0x0 "${TOS[0]}"
 fi
 
-# --- ml: each flow goes as BE while the model observes it, then gets its class
 if [ "$WHAT" != rules ]; then
     echo "--- ml"
     if ! docker exec vnf-cls test -f /app/ml/model.joblib; then
@@ -67,7 +65,7 @@ if [ "$WHAT" != rules ]; then
         [ -n "$before" ] && [ "$before" = "$after" ] && ok "switched live (daemon pid $after kept)" \
             || fail "daemon restarted or not running (pid before '$before', after '$after')"
 
-        # 12 packets per flow: the first is still being observed, the last one is past the window
+        # the model decides after 8 packets, so the first and the 12th should be different
         capture 12 "icmp and src 10.0.1.10" r c-voip ping -c 15 -i 0.05 -W 1 10.0.20.10
         check "voip  ICMP  first packet, observed -> BE" 0x0 "${TOS[0]}"
         check "voip  ICMP  after the window       -> EF" 0xb8 "${TOS[-1]}"

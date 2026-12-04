@@ -1,11 +1,8 @@
 name: qosi
 
-# The VNF images (base, fw, cls, pol, mon) are only BUILT here; CORE runs the real containers.
-# base sets what they all share, and fw/cls/pol/mon take it with "extends: base":
-#   entrypoint ["true"]   -> "up" starts the container and it exits right away
-#   network_mode: none    -> it needs no Docker network
-# If a build fails with "network bridge not found", CORE deleted Docker's bridge (docker0):
-# sudo systemctl restart docker, or rerun setup.sh, which handles it.
+# The VNFs are only built here, CORE is the one that runs them.
+# That's why they just run "true" and exit.
+# If the build says "network bridge not found", restart Docker.
 
 services:
   base:
@@ -22,7 +19,7 @@ services:
     build:
       context: ./vnfs/fw
       additional_contexts:
-        qosi-base: "service:base"     # "FROM qosi-base" uses the base image built above
+        qosi-base: "service:base"
 
   cls:
     extends: base
@@ -50,7 +47,7 @@ services:
 
   prometheus:
     image: prom/prometheus
-    network_mode: host                # reaches the VNFs over CORE's control network (172.16.0.0/24)
+    network_mode: host
     volumes:
       - ./vnfs/mon/prometheus.yml:/etc/prometheus/prometheus.yml:ro
     restart: unless-stopped

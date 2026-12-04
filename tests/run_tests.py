@@ -1,76 +1,55 @@
 #!/usr/bin/env python3
-"""Scenario runner: the same load through different paths/VNF sets, to measure what each adds.
-  bypass  direct r1-r2 link, no VNFs           off    chain, all VNFs off (cost of the extra hops)
-  nopol   chain, fw + cls on, policer off       on     chain, all VNFs on
-Load: VoIP (G.711-like: 200 B every 20 ms), 8 Mbit/s UDP video (HD stream), 4 TCP bulk streams
-starting 5 s later, which saturates the 20 Mbit/s bottleneck.
-CPU and memory of the VNF containers are sampled during the load (docker stats), and with --runs N
-every metric is reported as mean and standard deviation across the runs.
+"""Sends the same traffic through 4 scenarios and compares the results.
+
+  bypass  direct link, no VNFs
+  off     through the chain, with the VNFs off
+  nopol   firewall and classifier on, policer off
+  on      everything on
+
 Usage: sudo python3 tests/run_tests.py [--name NAME] [--runs N] [--scenarios bypass off nopol on]
-Results: results/<name>/<scenario>/run<k>/ plus summary.csv and graphs in results/<name>/
 """
-import argparse, csv, json, os, re, statistics, subprocess, sys, threading, time
+import argparse
+import csv
+import json
+import os
+import re
+import statistics
+import subprocess
+import sys
+import threading
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "orchestrator"))
+import latency
 import qosi
+
 PORT = "5301"
-DUR_PING, DUR_VIDEO, DUR_BULK, BULK_DELAY, VIDEO_BW = 35, 30, 20, 5, "8M"
-# VoIP emulated as a G.711 call with 20 ms packetisation: 200-byte IP packets (172 B ping payload
-# + 28 B of headers), 50 per second, ~80 kbit/s
-VOIP_SIZE, VOIP_INTERVAL = "172", "0.02"
+DUR_PING = 35
+DUR_VIDEO = 30
+DUR_BULK = 20
+BULK_DELAY = 5
+VIDEO_BW = "8M"
+
+# same as a G.711 call: 200 byte packets (172 + headers) every 20 ms
+VOIP_SIZE = "172"
+VOIP_INTERVAL = "0.02"
+
 VNFS = ("fw", "cls", "pol")
-SCENARIOS = {   # name -> (path, VNFs turned on; the others are off)
+CONTAINERS = ("fw", "cls", "pol", "mon")
+
+# scenario: (path, VNFs that are on)
+SCENARIOS = {
     "bypass": ("bypass", ()),
-    "off":    ("chain", ()),
-    "nopol":  ("chain", ("fw", "cls")),
-    "on":     ("chain", VNFS),
+    "off": ("chain", ()),
+    "nopol": ("chain", ("fw", "cls")),
+    "on": ("chain", VNFS),
 }
+
+KEYS = ["rtt_avg", "rtt_p95", "rtt_max", "jitter", "voip_loss",
+        "video_mbps", "video_jitter", "video_loss", "bulk_mbps", "bulk_retr",
+        "vnf_cpu", "vnf_mem_mb", "fw_cpu", "cls_cpu", "pol_cpu", "mon_cpu"]
 NAN = float("nan")
-CONTAINERS = ("fw", "cls", "pol", "mon")      # vnf-<name>, all sampled for CPU and memory
-KEYS = ["rtt_avg", "rtt_p95", "rtt_max", "jitter", "voip_loss", "video_mbps", "video_jitter",
-        "video_loss", "bulk_mbps", "bulk_retr", "vnf_cpu", "vnf_mem_mb"] + [f"{v}_cpu" for v in CONTAINERS]
-
-
-def mem_mb(text):
-    """'12.5MiB' -> 12.5 (MiB)"""
-    m = re.match(r"([\d.]+)\s*([A-Za-z]+)", text.strip())
-    units = {"B": 1 / 2**20, "KIB": 1 / 1024, "MIB": 1, "GIB": 1024,
-             "KB": 1e3 / 2**20, "MB": 1e6 / 2**20, "GB": 1e9 / 2**20}
-    return float(m[1]) * units.get(m[2].upper(), NAN) if m else NAN
-
-
-class Resources:
-    """Samples CPU and memory of the VNF containers (docker stats) while a run is going."""
-    def __init__(self, path):
-        self.path, self.stop = path, threading.Event()
-        self.thread = threading.Thread(target=self.loop, daemon=True)
-
-    def __enter__(self):
-        self.thread.start()
-        return self
-
-    def __exit__(self, *exc):
-        self.stop.set()
-        self.thread.join(timeout=10)
-
-    def loop(self):
-        with open(self.path, "w") as f:
-            f.write("time,vnf,cpu_pct,mem_mb\n")
-            while not self.stop.is_set():
-                r = subprocess.run(["docker", "stats", "--no-stream", "--format",
-                                    "{{.Name}},{{.CPUPerc}},{{.MemUsage}}",
-                                    *[f"vnf-{v}" for v in CONTAINERS]], capture_output=True, text=True)
-                now = time.time()
-                for line in r.stdout.splitlines():
-                    try:
-                        name, cpu, mem = line.split(",", 2)
-                        f.write(f"{now:.1f},{name.replace('vnf-', '')},{float(cpu.rstrip('%')):.2f},"
-                                f"{mem_mb(mem.split('/')[0]):.1f}\n")
-                    except ValueError:
-                        pass
-                f.flush()
-                self.stop.wait(0.5)
 
 
 def vcmd(node):
@@ -89,147 +68,283 @@ def vnf(name, action):
     subprocess.run(["docker", "exec", f"vnf-{name}", "python3", "/app/vnf.py", action], capture_output=True)
 
 
-def run_once(scn, out):
-    mode, active = SCENARIOS[scn]
-    os.makedirs(out, exist_ok=True)
-    qosi.set_mode(mode)
+def start_servers():
+    for n in ("srv-video", "srv-bulk"):
+        run(n, "pkill", "iperf3")
+    servers = [
+        start("srv-video", latency.VIDEO_LOG, "iperf3", "-s", "-p", PORT, "--forceflush"),
+        start("srv-bulk", os.devnull, "iperf3", "-s", "-p", PORT),
+    ]
+    time.sleep(1)
+    latency.start()
+    return servers
+
+
+def clean_up(servers):
+    """Stop the servers and leave the chain with everything on."""
+    for n in ("srv-video", "srv-bulk"):
+        run(n, "pkill", "iperf3")
+    for s in servers:
+        s.terminate()
+    qosi.set_mode("chain")
     for v in VNFS:
-        vnf(v, "on" if v in active else "off")
-    time.sleep(2)
-    r = run("atk", "ping", "-c", "3", "-W", "1", "10.0.20.10")      # firewall check
-    open(f"{out}/atk.txt", "w").write(r.stdout + f"\nRESULT: {'blocked' if r.returncode else 'passed'}\n")
-    print("  atk ->", "blocked" if r.returncode else "passed")
-    vnf("mon", "on")                                                  # resets mon.csv
+        vnf(v, "on")
+
+
+def fix_owner():
+    # the tests run with sudo, so the results would belong to root
+    if os.environ.get("SUDO_USER"):
+        subprocess.run(["chown", "-R", os.environ["SUDO_USER"], f"{ROOT}/results"])
+
+
+def to_mb(text):
+    """12.5MiB -> 12.5"""
+    m = re.match(r"([\d.]+)\s*([A-Za-z]+)", text.strip())
+    if not m:
+        return NAN
+    units = {"B": 1 / 2**20, "KIB": 1 / 1024, "MIB": 1, "GIB": 1024,
+             "KB": 1e3 / 2**20, "MB": 1e6 / 2**20, "GB": 1e9 / 2**20}
+    return float(m[1]) * units.get(m[2].upper(), NAN)
+
+
+def sample_resources(path, stop):
+    """Saves the CPU and memory of the VNFs until stop is set."""
+    names = [f"vnf-{v}" for v in CONTAINERS]
+    with open(path, "w") as f:
+        f.write("time,vnf,cpu_pct,mem_mb\n")
+        while not stop.is_set():
+            r = subprocess.run(["docker", "stats", "--no-stream", "--format",
+                                "{{.Name}},{{.CPUPerc}},{{.MemUsage}}", *names],
+                               capture_output=True, text=True)
+            now = time.time()
+            for line in r.stdout.splitlines():
+                try:
+                    name, cpu, mem = line.split(",", 2)
+                    cpu = float(cpu.rstrip("%"))
+                except ValueError:
+                    continue
+                f.write(f"{now:.1f},{name.replace('vnf-', '')},{cpu:.2f},{to_mb(mem.split('/')[0]):.1f}\n")
+            f.flush()
+            stop.wait(0.5)
+
+
+def run_load(out, video_rate=VIDEO_BW):
+    """VoIP and video first, then bulk a few seconds later to fill the link."""
+    vnf("mon", "on")  # also clears mon.csv
     time.sleep(3)
-    with Resources(f"{out}/resources.csv"):
-        procs = [start("c-voip", f"{out}/ping.txt", "ping", "-s", VOIP_SIZE, "-i", VOIP_INTERVAL,
-                       "-w", str(DUR_PING), "-D", "10.0.20.10"),
-                 start("c-video", f"{out}/video.json", "iperf3", "-c", "10.0.20.20", "-p", PORT,
-                       "-u", "-b", VIDEO_BW, "-t", str(DUR_VIDEO), "-J")]
+    stop = threading.Event()
+    sampler = threading.Thread(target=sample_resources, args=(f"{out}/resources.csv", stop), daemon=True)
+    sampler.start()
+    try:
+        voip = start("c-voip", f"{out}/ping.txt", "ping", "-s", VOIP_SIZE, "-i", VOIP_INTERVAL,
+                     "-w", str(DUR_PING), "-D", "10.0.20.10")
+        video = start("c-video", f"{out}/video.json", "iperf3", "-c", "10.0.20.20", "-p", PORT,
+                      "-u", "-b", video_rate, "-t", str(DUR_VIDEO), "-J")
         time.sleep(BULK_DELAY)
-        procs.append(start("c-bulk", f"{out}/bulk.json", "iperf3", "-c", "10.0.20.30", "-p", PORT,
-                           "-t", str(DUR_BULK), "-P", "4", "-J"))
-        for p in procs:
+        bulk = start("c-bulk", f"{out}/bulk.json", "iperf3", "-c", "10.0.20.30", "-p", PORT,
+                     "-t", str(DUR_BULK), "-P", "4", "-J")
+        for p in (voip, video, bulk):
             p.wait()
+    finally:
+        stop.set()
+        sampler.join(timeout=10)
     time.sleep(2)
     subprocess.run(["docker", "cp", "vnf-mon:/var/log/mon.csv", f"{out}/mon.csv"], capture_output=True)
 
 
-def pct(v, p):
-    s = sorted(v)
-    return s[min(len(s) - 1, int(p * len(s)))] if s else NAN
+def run_once(scn, out):
+    path, active = SCENARIOS[scn]
+    os.makedirs(out, exist_ok=True)
+    qosi.set_mode(path)
+    for v in VNFS:
+        vnf(v, "on" if v in active else "off")
+    time.sleep(2)
+
+    r = run("atk", "ping", "-c", "3", "-W", "1", "10.0.20.10")
+    result = "blocked" if r.returncode else "passed"
+    with open(f"{out}/atk.txt", "w") as f:
+        f.write(f"{r.stdout}\nRESULT: {result}\n")
+    print("  atk ->", result)
+
+    run_load(out)
 
 
-def summarize(d):
-    txt = open(f"{d}/ping.txt").read()
-    pts = [(float(m[1]), float(m[2])) for m in re.finditer(r"\[(\d+\.\d+)\].*time=([\d.]+) ms", txt)]
-    t, rtt = [p[0] for p in pts], [p[1] for p in pts]
-    loss = re.search(r"([\d.]+)% packet loss", txt)
-    s = {"rtt_avg": sum(rtt) / len(rtt) if rtt else NAN, "rtt_p95": pct(rtt, .95), "rtt_max": max(rtt, default=NAN),
-         "jitter": sum(abs(a - b) for a, b in zip(rtt, rtt[1:])) / max(1, len(rtt) - 1),
-         "voip_loss": float(loss[1]) if loss else NAN,
-         "video_mbps": NAN, "video_jitter": NAN, "video_loss": NAN, "bulk_mbps": NAN, "bulk_retr": NAN}
-    try:
-        v = json.load(open(f"{d}/video.json"))["end"]["sum"]
-        s.update(video_mbps=v["bits_per_second"] / 1e6, video_jitter=v["jitter_ms"], video_loss=v["lost_percent"])
-    except Exception:
-        print(f"  WARNING: could not parse {d}/video.json")
-    try:
-        b = json.load(open(f"{d}/bulk.json"))["end"]
-        s.update(bulk_mbps=b["sum_received"]["bits_per_second"] / 1e6, bulk_retr=b["sum_sent"]["retransmits"])
-    except Exception:
-        print(f"  WARNING: could not parse {d}/bulk.json")
-    s["atk_blocked"] = "RESULT: blocked" in open(f"{d}/atk.txt").read()
-    s.update(resources(d))
-    return s, t, rtt
+def average(values):
+    return sum(values) / len(values) if values else NAN
 
 
-def resources(d):
-    """Average CPU (%, of one core) per VNF and in total, and total memory, during the load."""
+def read_ping(path):
+    with open(path) as f:
+        text = f.read()
+    times, rtts = [], []
+    for m in re.finditer(r"\[(\d+\.\d+)\].*time=([\d.]+) ms", text):
+        times.append(float(m[1]))
+        rtts.append(float(m[2]))
+    loss = re.search(r"([\d.]+)% packet loss", text)
+    return times, rtts, float(loss[1]) if loss else NAN
+
+
+def read_resources(path):
     cpu = {v: [] for v in CONTAINERS}
     mem = {v: [] for v in CONTAINERS}
     try:
-        for r in csv.DictReader(open(f"{d}/resources.csv")):
-            if r["vnf"] in cpu:
-                cpu[r["vnf"]].append(float(r["cpu_pct"]))
-                mem[r["vnf"]].append(float(r["mem_mb"]))
+        with open(path) as f:
+            for r in csv.DictReader(f):
+                if r["vnf"] in cpu:
+                    cpu[r["vnf"]].append(float(r["cpu_pct"]))
+                    mem[r["vnf"]].append(float(r["mem_mb"]))
     except (OSError, ValueError, KeyError):
         pass
-    avg = lambda xs: sum(xs) / len(xs) if xs else NAN
-    out = {f"{v}_cpu": avg(cpu[v]) for v in CONTAINERS}
-    out["vnf_cpu"] = sum(out[f"{v}_cpu"] for v in CONTAINERS)
-    out["vnf_mem_mb"] = sum(avg(mem[v]) for v in CONTAINERS)
-    return out
+    res = {f"{v}_cpu": average(cpu[v]) for v in CONTAINERS}
+    res["vnf_cpu"] = sum(average(cpu[v]) for v in CONTAINERS)
+    res["vnf_mem_mb"] = sum(average(mem[v]) for v in CONTAINERS)
+    return res
+
+
+def summarize(d):
+    """Reads the files of one run. Returns the metrics, plus the ping times and RTTs for the graph."""
+    times, rtts, loss = read_ping(f"{d}/ping.txt")
+    ordered = sorted(rtts)
+    diffs = [abs(a - b) for a, b in zip(rtts, rtts[1:])]
+    s = {
+        "rtt_avg": average(rtts),
+        "rtt_p95": ordered[int(0.95 * len(ordered))] if ordered else NAN,
+        "rtt_max": max(rtts, default=NAN),
+        "jitter": average(diffs),
+        "voip_loss": loss,
+        "video_mbps": NAN, "video_jitter": NAN, "video_loss": NAN,
+        "bulk_mbps": NAN, "bulk_retr": NAN,
+    }
+    try:
+        with open(f"{d}/video.json") as f:
+            v = json.load(f)["end"]["sum"]
+        s["video_mbps"] = v["bits_per_second"] / 1e6
+        s["video_jitter"] = v["jitter_ms"]
+        s["video_loss"] = v["lost_percent"]
+    except Exception:
+        print(f"  WARNING: could not parse {d}/video.json")
+    try:
+        with open(f"{d}/bulk.json") as f:
+            b = json.load(f)["end"]
+        s["bulk_mbps"] = b["sum_received"]["bits_per_second"] / 1e6
+        s["bulk_retr"] = b["sum_sent"]["retransmits"]
+    except Exception:
+        print(f"  WARNING: could not parse {d}/bulk.json")
+    if os.path.exists(f"{d}/atk.txt"):
+        with open(f"{d}/atk.txt") as f:
+            s["atk_blocked"] = "RESULT: blocked" in f.read()
+    s.update(read_resources(f"{d}/resources.csv"))
+    return s, times, rtts
 
 
 def mean_std(values):
-    """Mean and sample standard deviation (0 with a single run)."""
-    m = sum(values) / len(values)
-    return m, (statistics.stdev(values) if len(values) > 1 else 0.0)
+    std = statistics.stdev(values) if len(values) > 1 else 0.0
+    return sum(values) / len(values), std
+
+
+def print_table(names, blocked, mean, std, n_runs):
+    print(f"\n(mean ± std over {n_runs} run(s); cpu = % of one core, averaged during the load)")
+    print(" " * 16 + "".join(f"{n:>18}" for n in names))
+    print(f"{'atk_blocked':16}" + "".join(f"{'yes' if blocked[n] else 'no':>18}" for n in names))
+    for k in KEYS:
+        cells = [f"{mean[n][k]:>11.2f} ± {std[n][k]:<4.2f}" for n in names]
+        print(f"{k:16}" + "".join(cells))
+
+
+def write_summary(path, names, blocked, mean, std):
+    header = ["metric"]
+    atk = ["atk_blocked"]
+    for n in names:
+        header += [n, f"{n}_std"]
+        atk += [blocked[n], ""]
+    with open(path, "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(header)
+        w.writerow(atk)
+        for k in KEYS:
+            row = [k]
+            for n in names:
+                row += [round(mean[n][k], 4), round(std[n][k], 4)]
+            w.writerow(row)
+
+
+def plot_latency(plt, res, path):
+    fig, ax = plt.subplots(figsize=(9, 4))
+    for scn, runs in res.items():
+        _, times, rtts = runs[0]
+        if times:
+            ax.plot([t - times[0] for t in times], rtts, label=scn)
+    ax.set(xlabel="time (s)", ylabel="VoIP RTT (ms, log)", yscale="log", title="VoIP latency under load")
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(path, dpi=130)
+
+
+def plot_comparison(plt, names, mean, std, n_runs, path):
+    panels = [("rtt_avg", "VoIP RTT avg (ms)"), ("jitter", "VoIP jitter (ms)"),
+              ("bulk_mbps", "Bulk (Mbit/s)"), ("video_loss", "Video loss (%)"),
+              ("vnf_cpu", "VNF CPU (% of a core)")]
+    fig, axs = plt.subplots(1, len(panels), figsize=(17, 3.5))
+    for ax, (k, title) in zip(axs, panels):
+        ax.bar(names, [mean[n][k] for n in names], yerr=[std[n][k] for n in names], capsize=4)
+        ax.set_title(title)
+    fig.suptitle(f"mean ± std over {n_runs} run(s)", fontsize=9)
+    fig.tight_layout()
+    fig.savefig(path, dpi=130)
+
+
+def plot_cpu(plt, names, mean, path):
+    fig, ax = plt.subplots(figsize=(8, 4))
+    bottom = [0.0] * len(names)
+    for v in CONTAINERS:
+        values = [mean[n][f"{v}_cpu"] for n in names]
+        values = [0.0 if x != x else x for x in values]  # NaN
+        ax.bar(names, values, bottom=bottom, label=f"vnf-{v}")
+        bottom = [b + x for b, x in zip(bottom, values)]
+    ax.set(ylabel="CPU (% of one core)", title="VNF CPU use during the load")
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(path, dpi=130)
+
+
+def plot_throughput(plt, mon_csv, path):
+    with open(mon_csv) as f:
+        rows = list(csv.DictReader(f))
+    x = [int(r["time"]) - int(rows[0]["time"]) for r in rows]
+    classes = ["voip", "video", "bulk"]
+    fig, ax = plt.subplots(figsize=(9, 4))
+    ax.stackplot(x, *[[float(r[f"{c}_mbps"]) for r in rows] for c in classes], labels=classes)
+    ax.set(xlabel="time (s)", ylabel="Mbit/s", title="Throughput per class after the chain (VNFs on)")
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(path, dpi=130)
 
 
 def report(res, base):
-    keys = KEYS
     names = list(res)
-    mean, std = {}, {}
+    n_runs = len(res[names[0]])
+    mean, std, blocked = {}, {}, {}
     for scn, runs in res.items():
         mean[scn], std[scn] = {}, {}
-        for k in keys:
+        for k in KEYS:
             mean[scn][k], std[scn][k] = mean_std([r[0][k] for r in runs])
-        mean[scn]["atk_blocked"] = all(r[0]["atk_blocked"] for r in runs)
-    runs_n = len(next(iter(res.values())))
-    print(f"\n(mean ± std over {runs_n} run(s); cpu = % of one core, averaged during the load)")
-    print(" " * 16 + "".join(f"{n:>18}" for n in names))
-    for k in ["atk_blocked"] + keys:
-        if k == "atk_blocked":
-            cells = [f"{'yes' if mean[n][k] else 'no':>18}" for n in names]
-        else:
-            cells = [f"{mean[n][k]:>11.2f} ± {std[n][k]:<4.2f}" for n in names]
-        print(f"{k:16}" + "".join(cells))
-    with open(f"{base}/summary.csv", "w", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(["metric"] + [c for n in names for c in (n, f"{n}_std")])
-        w.writerow(["atk_blocked"] + [c for n in names for c in (mean[n]["atk_blocked"], "")])
-        for k in keys:
-            w.writerow([k] + [c for n in names for c in (round(mean[n][k], 4), round(std[n][k], 4))])
+        blocked[scn] = all(r[0]["atk_blocked"] for r in runs)
+
+    print_table(names, blocked, mean, std, n_runs)
+    write_summary(f"{base}/summary.csv", names, blocked, mean, std)
+
     try:
         import matplotlib
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
     except ImportError:
-        print("matplotlib missing: skipping graphs"); return
-    fig, ax = plt.subplots(figsize=(9, 4))
-    for scn, runs in res.items():
-        _, t, rtt = runs[0]
-        if t:
-            ax.plot([x - t[0] for x in t], rtt, label=scn)
-    ax.set(xlabel="time (s)", ylabel="VoIP RTT (ms, log)", yscale="log", title="VoIP latency under load")
-    ax.legend(); fig.tight_layout(); fig.savefig(f"{base}/voip_latency.png", dpi=130)
-    fig, axs = plt.subplots(1, 5, figsize=(17, 3.5))
-    for ax, (k, title) in zip(axs, [("rtt_avg", "VoIP RTT avg (ms)"), ("jitter", "VoIP jitter (ms)"),
-                                    ("bulk_mbps", "Bulk (Mbit/s)"), ("video_loss", "Video loss (%)"),
-                                    ("vnf_cpu", "VNF CPU (% of a core)")]):
-        ax.bar(names, [mean[n][k] for n in names], yerr=[std[n][k] for n in names], capsize=4)
-        ax.set_title(title)
-    fig.suptitle(f"mean ± std over {runs_n} run(s)", fontsize=9)
-    fig.tight_layout(); fig.savefig(f"{base}/comparison.png", dpi=130)
-    fig, ax = plt.subplots(figsize=(8, 4))             # where the CPU goes, per VNF and scenario
-    bottom = [0.0] * len(names)
-    for v in CONTAINERS:
-        vals = [mean[n][f"{v}_cpu"] for n in names]
-        vals = [0.0 if x != x else x for x in vals]   # NaN (no samples) -> 0
-        ax.bar(names, vals, bottom=bottom, label=f"vnf-{v}")
-        bottom = [b + x for b, x in zip(bottom, vals)]
-    ax.set(ylabel="CPU (% of one core)", title="VNF CPU use during the load")
-    ax.legend(); fig.tight_layout(); fig.savefig(f"{base}/resources.png", dpi=130)
+        print("matplotlib missing: skipping graphs")
+        return
+    plot_latency(plt, res, f"{base}/voip_latency.png")
+    plot_comparison(plt, names, mean, std, n_runs, f"{base}/comparison.png")
+    plot_cpu(plt, names, mean, f"{base}/resources.png")
     try:
-        rows = list(csv.DictReader(open(f"{base}/on/run1/mon.csv")))
-        x = [int(r["time"]) - int(rows[0]["time"]) for r in rows]
-        fig, ax = plt.subplots(figsize=(9, 4))
-        ax.stackplot(x, *[[float(r[f"{c}_mbps"]) for r in rows] for c in ("voip", "video", "bulk")],
-                     labels=["voip", "video", "bulk"])
-        ax.set(xlabel="time (s)", ylabel="Mbit/s", title="Throughput per class after the chain (VNFs on)")
-        ax.legend(); fig.tight_layout(); fig.savefig(f"{base}/mon_on.png", dpi=130)
+        plot_throughput(plt, f"{base}/on/run1/mon.csv", f"{base}/mon_on.png")
     except Exception:
         pass
     print(f"\nSaved summary.csv and graphs in {base}")
@@ -243,15 +358,11 @@ def main():
     a = ap.parse_args()
     if os.geteuid() != 0:
         sys.exit("Run with sudo.")
+
     qosi.SESSION = qosi.find_session()
     base = f"{ROOT}/results/{a.name}"
     os.makedirs(base, exist_ok=True)
-    for n in ("srv-video", "srv-bulk"):
-        run(n, "pkill", "iperf3")
-    servers = [subprocess.Popen(vcmd(n) + ["iperf3", "-s", "-p", PORT],
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-               for n in ("srv-video", "srv-bulk")]
-    time.sleep(1)
+    servers = start_servers()
     res = {}
     try:
         for k in range(1, a.runs + 1):
@@ -261,17 +372,10 @@ def main():
                 run_once(scn, d)
                 res.setdefault(scn, []).append(summarize(d))
     finally:
-        for n in ("srv-video", "srv-bulk"):
-            run(n, "pkill", "iperf3")
-        for s in servers:
-            s.terminate()
-        qosi.set_mode("chain")                      # leave the topology with everything on
-        for v in ("fw", "cls", "pol"):
-            vnf(v, "on")
+        clean_up(servers)
     if res:
         report(res, base)
-    if os.environ.get("SUDO_USER"):
-        subprocess.run(["chown", "-R", os.environ["SUDO_USER"], f"{ROOT}/results"])
+    fix_owner()
 
 
 if __name__ == "__main__":
