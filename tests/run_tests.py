@@ -31,8 +31,8 @@ DUR_BULK = 20
 BULK_DELAY = 5
 VIDEO_BW = "8M"
 
-# same as a G.711 call: 200 byte packets (172 + headers) every 20 ms
-VOIP_SIZE = "172"
+# real VoIP: an RTP stream like a G.711 call, 200 byte packets every 20 ms (tests/rtp.py)
+RTP = os.path.join(ROOT, "tests", "rtp.py")
 VOIP_INTERVAL = "0.02"
 
 VNFS = ("fw", "cls", "pol")
@@ -72,6 +72,7 @@ def start_servers():
     for n in ("srv-video", "srv-bulk"):
         run(n, "pkill", "iperf3")
     servers = [
+        start("srv-voip", os.devnull, "python3", RTP, "server"),
         start("srv-video", latency.VIDEO_LOG, "iperf3", "-s", "-p", PORT, "--forceflush"),
         start("srv-bulk", os.devnull, "iperf3", "-s", "-p", PORT),
     ]
@@ -84,6 +85,7 @@ def clean_up(servers):
     """Stop the servers and leave the chain with everything on."""
     for n in ("srv-video", "srv-bulk"):
         run(n, "pkill", "iperf3")
+    run("srv-voip", "pkill", "-f", "rtp.py server")
     for s in servers:
         s.terminate()
     qosi.set_mode("chain")
@@ -136,8 +138,8 @@ def run_load(out, video_rate=VIDEO_BW):
     sampler = threading.Thread(target=sample_resources, args=(f"{out}/resources.csv", stop), daemon=True)
     sampler.start()
     try:
-        voip = start("c-voip", f"{out}/ping.txt", "ping", "-s", VOIP_SIZE, "-i", VOIP_INTERVAL,
-                     "-w", str(DUR_PING), "-D", "10.0.20.10")
+        voip = start("c-voip", f"{out}/ping.txt", "python3", RTP, "client", "10.0.20.10",
+                     "-i", VOIP_INTERVAL, "-w", str(DUR_PING), "-D")
         video = start("c-video", f"{out}/video.json", "iperf3", "-c", "10.0.20.20", "-p", PORT,
                       "-u", "-b", video_rate, "-t", str(DUR_VIDEO), "-J")
         time.sleep(BULK_DELAY)

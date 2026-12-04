@@ -19,10 +19,11 @@ import qosi
 
 PORT = 9101
 SRV_VOIP = "10.0.20.10"
+RTP = os.path.join(ROOT, "tests", "rtp.py")
 VIDEO_LOG = "/tmp/qosi_video.log"  # output of the iperf3 server that receives the video
 NAN = float("nan")
 
-# 10 pings per second, so these are 2 and 10 seconds
+# 10 packets per second, so these are 2 and 10 seconds
 REPLY_WAIT = 20
 LOSS_WINDOW = 100
 
@@ -56,7 +57,7 @@ def jitter(rtts):
 
 
 def loss_percent(last_seq, received):
-    # the most recent pings don't count, their reply can still be on the way
+    # the most recent packets don't count, their reply can still be on the way
     end = last_seq - REPLY_WAIT
     sent = range(max(1, end - LOSS_WINDOW + 1), end + 1)
     if not sent:
@@ -71,7 +72,7 @@ def read_ping(output):
     last_seq = 0
     last_update = time.monotonic()
     for line in output:
-        seq = re.search(r"icmp_seq=(\d+)", line)
+        seq = re.search(r"(?:icmp_)?seq=(\d+)", line)
         if not seq:
             continue
         seq = int(seq[1])
@@ -80,7 +81,6 @@ def read_ping(output):
         rtt = re.search(r"time=([\d.]+) ms", line)
         if rtt:
             received.add(seq)
-            # ping says 0 when the clock of the machine goes back
             if float(rtt[1]) > 0:
                 rtts.append(float(rtt[1]))
 
@@ -96,9 +96,13 @@ def watch_voip():
     global session
     while True:
         session = qosi.find_session()
-        # -O also prints the pings that got no reply
+        # the RTP echo server on srv-voip (it exits by itself if one is already running)
+        subprocess.Popen(["vcmd", "-c", f"{session}/srv-voip", "--", "python3", RTP, "server"],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        time.sleep(0.5)
+        # a separate RTP stream, 10 packets per second; -O also prints the packets with no reply
         ping = subprocess.Popen(["vcmd", "-c", f"{session}/c-voip", "--",
-                                 "ping", "-O", "-i", "0.1", "-s", "172", "-c", "6000", SRV_VOIP],
+                                 "python3", RTP, "client", SRV_VOIP, "-O", "-i", "0.1", "-c", "6000"],
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         read_ping(ping.stdout)
         for name in values:
@@ -109,7 +113,7 @@ def watch_voip():
 
 def stop_ping():
     if session:
-        subprocess.run(["vcmd", "-c", f"{session}/c-voip", "--", "pkill", "-f", "ping -O"],
+        subprocess.run(["vcmd", "-c", f"{session}/c-voip", "--", "pkill", "-f", "rtp.py client .* -O"],
                        capture_output=True)
 
 

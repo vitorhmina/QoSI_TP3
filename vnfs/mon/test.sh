@@ -2,17 +2,23 @@
 # Usage: sudo bash vnfs/mon/test.sh
 S=$(ls -td /tmp/pycore.* | head -1)
 r() { vcmd -c $S/$1 -- "${@:2}"; }
+RTP="$(cd "$(dirname "$0")/../.." && pwd)/tests/rtp.py"
 
 docker exec vnf-mon python3 /app/vnf.py on > /dev/null
 sleep 3
 
 r srv-video iperf3 -s -D -p 5301
 r srv-bulk  iperf3 -s -D -p 5301
-r c-voip  ping -s 172 -i 0.02 -w 6 10.0.20.10 > /dev/null 2>&1 &
+r srv-voip python3 "$RTP" server &
+sleep 0.5
+r c-voip  python3 "$RTP" client 10.0.20.10 -i 0.02 -w 6 > /dev/null 2>&1 &
+p1=$!
 r c-video iperf3 -c 10.0.20.20 -p 5301 -u -b 4M -t 6 > /dev/null 2>&1 &
+p2=$!
 r c-bulk  iperf3 -c 10.0.20.30 -p 5301 -t 6 > /dev/null 2>&1 &
-wait
-r srv-video pkill iperf3; r srv-bulk pkill iperf3
+p3=$!
+wait $p1 $p2 $p3
+r srv-video pkill iperf3; r srv-bulk pkill iperf3; r srv-voip pkill -f "rtp.py server"
 sleep 2
 
 docker exec -i vnf-mon python3 - <<'PY'
