@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Firewall VNF (access control): default-deny whitelist with iptables + live logging.
-Prometheus metrics on :9100 (allowed/dropped packets, new flows per service) while it is on.
-Usage: python3 /app/vnf.py on|off|status|logs
+"""Firewall VNF: only lets through the traffic in ALLOW.
+
+Usage: vnf.py on|off|status|logs
 """
 import subprocess
 import sys
@@ -14,25 +14,33 @@ PORT = "5301"
 LOGFILE = "/var/log/fw.log"
 METRICS_PORT = 9100
 
-ALLOW = [   # (service name for the metrics, source, destination, protocol, port)
-    ("voip",      VOIP_C,  VOIP_S,  "icmp", None),
-    ("video-udp", VIDEO_C, VIDEO_S, "udp",  PORT),
-    ("video-tcp", VIDEO_C, VIDEO_S, "tcp",  PORT),
-    ("bulk",      BULK_C,  BULK_S,  "tcp",  PORT),
+# name, source, destination, protocol, port
+ALLOW = [
+    ("voip", VOIP_C, VOIP_S, "icmp", None),
+    ("video-udp", VIDEO_C, VIDEO_S, "udp", PORT),
+    ("video-tcp", VIDEO_C, VIDEO_S, "tcp", PORT),
+    ("bulk", BULK_C, BULK_S, "tcp", PORT),
 ]
+
+
+def emit(line):
+    with open(LOGFILE, "a") as f:
+        f.write(line + "\n")
+    try:
+        # so it also shows up in docker logs
+        with open("/proc/1/fd/1", "w") as out:
+            out.write(line + "\n")
+    except OSError:
+        pass
 
 
 def ipt(*args):
     subprocess.run(["iptables", *args], check=True)
 
 
-def stop_logger():
+def off():
     subprocess.run(["pkill", "-f", "vnf.py daemon"], capture_output=True)
     subprocess.run(["pkill", "tcpdump"], capture_output=True)
-
-
-def off():
-    stop_logger()
     ipt("-F", "FORWARD")
     ipt("-P", "FORWARD", "ACCEPT")
     emit("fw: off")
@@ -42,30 +50,21 @@ def on():
     subprocess.run(["sysctl", "-w", "net.ipv4.ip_forward=1"], check=True, capture_output=True)
     off()
     ipt("-A", "FORWARD", "-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED", "-j", "ACCEPT")
-    for _name, src, dst, proto, port in ALLOW:
+    for _, src, dst, proto, port in ALLOW:
         match = ["-s", src, "-d", dst, "-p", proto]
         if port:
             match += ["--dport", port]
+        # log group 2 = accepted flows, group 1 = drops
         ipt("-A", "FORWARD", *match, "-m", "conntrack", "--ctstate", "NEW",
-            "-j", "NFLOG", "--nflog-group", "2")          # log accepted new flows
+            "-j", "NFLOG", "--nflog-group", "2")
         ipt("-A", "FORWARD", *match, "-j", "ACCEPT")
     ipt("-A", "FORWARD", "-m", "limit", "--limit", "20/second", "--limit-burst", "50",
-        "-j", "NFLOG", "--nflog-group", "1")              # log drops (rate limited)
+        "-j", "NFLOG", "--nflog-group", "1")
     ipt("-A", "FORWARD", "-j", "DROP")
     subprocess.Popen([sys.executable, "/app/vnf.py", "daemon"],
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      start_new_session=True)
     emit("fw: whitelist active")
-
-
-def emit(line):
-    with open(LOGFILE, "a") as f:
-        f.write(line + "\n")
-    try:
-        with open("/proc/1/fd/1", "w") as out:   # shows up in `docker logs`
-            out.write(line + "\n")
-    except OSError:
-        pass
 
 
 def watch(group, label):
@@ -78,46 +77,49 @@ def watch(group, label):
 
 
 def counters():
-    """(allowed packets, dropped packets, [new flows per ALLOW entry]) from the rule counters."""
+    """Returns allowed packets, dropped packets and new flows per rule."""
     out = subprocess.run(["iptables", "-L", "FORWARD", "-n", "-v", "-x"],
-                         capture_output=True, text=True).stdout.splitlines()[2:]
-    allowed = dropped = 0
-    new = []
-    for line in out:
-        f = line.split()
-        if len(f) < 3:
+                         capture_output=True, text=True).stdout
+    allowed = 0
+    dropped = 0
+    new_flows = []
+    for line in out.splitlines()[2:]:
+        fields = line.split()
+        if len(fields) < 3:
             continue
-        pkts, target = int(f[0]), f[2]
+        packets, target = int(fields[0]), fields[2]
         if target == "ACCEPT":
-            allowed += pkts
+            allowed += packets
         elif target == "DROP":
-            dropped += pkts
+            dropped += packets
         elif target == "NFLOG" and "nflog-group 2" in line:
-            new.append(pkts)
-    return allowed, dropped, new
+            new_flows.append(packets)
+    return allowed, dropped, new_flows
 
 
 class Metrics:
-    """Read at every Prometheus scrape: the numbers are the kernel's own rule counters."""
     def collect(self):
         from prometheus_client.core import CounterMetricFamily
-        allowed, dropped, new = counters()
-        p = CounterMetricFamily("qosi_fw_packets", "Packets through the firewall", labels=["verdict"])
-        p.add_metric(["allowed"], allowed)
-        p.add_metric(["dropped"], dropped)
-        yield p
-        n = CounterMetricFamily("qosi_fw_new_flows", "New flows accepted, per allowed service",
-                                labels=["service"])
-        for (name, *_), v in zip(ALLOW, new):
-            n.add_metric([name], v)
-        yield n
+        allowed, dropped, new_flows = counters()
+
+        packets = CounterMetricFamily("qosi_fw_packets", "Packets through the firewall",
+                                      labels=["verdict"])
+        packets.add_metric(["allowed"], allowed)
+        packets.add_metric(["dropped"], dropped)
+        yield packets
+
+        flows = CounterMetricFamily("qosi_fw_new_flows", "New flows accepted, per allowed service",
+                                    labels=["service"])
+        for rule, n in zip(ALLOW, new_flows):
+            flows.add_metric([rule[0]], n)
+        yield flows
 
 
 def serve_metrics(collector):
-    """Prometheus endpoint on :9100, read by Prometheus over CORE's control network."""
     from prometheus_client import REGISTRY, start_http_server
     REGISTRY.register(collector)
-    for _ in range(20):                       # the previous daemon may still hold the port
+    # after a restart the old process can still be using the port
+    for _ in range(20):
         try:
             start_http_server(METRICS_PORT)
             return
@@ -128,8 +130,8 @@ def serve_metrics(collector):
 def daemon():
     serve_metrics(Metrics())
     emit("fw: logger started")
-    for g, label in ((1, "DROP"), (2, "ALLOW")):
-        threading.Thread(target=watch, args=(g, label), daemon=True).start()
+    threading.Thread(target=watch, args=(1, "DROP"), daemon=True).start()
+    threading.Thread(target=watch, args=(2, "ALLOW"), daemon=True).start()
     threading.Event().wait()
 
 
@@ -146,4 +148,3 @@ if __name__ == "__main__":
     if len(sys.argv) != 2 or sys.argv[1] not in cmds:
         sys.exit("Usage: vnf.py on|off|status|logs")
     cmds[sys.argv[1]]()
-    

@@ -1,35 +1,38 @@
-"""Loads the trained scikit-learn model and reloads it when the file changes (e.g. after
-`vnf.py train`), so a retrained model is used without restarting the VNF."""
+"""Loads the trained model, and loads it again if the file changes."""
 import json
 import os
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-DEFAULT = os.path.join(HERE, "model.joblib")
-
 
 class Model:
-    def __init__(self, path=DEFAULT):
-        self.path, self.mtime, self.clf, self.meta = path, None, None, {}
+    def __init__(self, path):
+        self.path = path
+        self.mtime = None
+        self.clf = None
+        self.meta = {}
 
     @property
     def ok(self):
         return self.clf is not None
 
     def reload(self):
-        """Loads the file if it changed. Returns True when a new model was loaded."""
+        """Returns True if a new model was loaded."""
         try:
-            mt = os.stat(self.path).st_mtime_ns
+            mtime = os.stat(self.path).st_mtime_ns
         except OSError:
-            self.clf = self.mtime = None
+            self.clf = None
+            self.mtime = None
             return False
-        if mt == self.mtime:
+        if mtime == self.mtime:
             return False
-        import joblib                                    # heavy import: only when needed
+
+        import joblib
         try:
-            self.clf, self.mtime = joblib.load(self.path), mt
+            self.clf = joblib.load(self.path)
+            self.mtime = mtime
         except Exception:
             self.clf = None
             return False
+
         try:
             with open(os.path.splitext(self.path)[0] + ".meta.json") as f:
                 self.meta = json.load(f)
@@ -38,14 +41,14 @@ class Model:
         return True
 
     def predict(self, vec):
-        """Returns (class label, probability)."""
-        proba = self.clf.predict_proba([vec])[0]
-        i = max(range(len(proba)), key=proba.__getitem__)
-        return str(self.clf.classes_[i]), float(proba[i])
+        """Returns the class and its probability."""
+        probs = self.clf.predict_proba([vec])[0]
+        best = probs.argmax()
+        return str(self.clf.classes_[best]), float(probs[best])
 
     def describe(self):
         if not self.ok:
             return "no model"
-        mt = self.meta.get("metrics", {})
-        return (f"{self.meta.get('model', '?')}, {mt.get('train_flows', '?')} training flows, "
-                f"holdout accuracy {mt.get('accuracy', 0) * 100:.1f}%")
+        m = self.meta.get("metrics", {})
+        return (f"{self.meta.get('model', '?')}, {m.get('train_flows', '?')} training flows, "
+                f"holdout accuracy {m.get('accuracy', 0) * 100:.1f}%")

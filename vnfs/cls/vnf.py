@@ -1,15 +1,12 @@
 #!/usr/bin/env python3
-"""Classification VNF: Scapy + NFQUEUE, per flow.
-Scapy inspects new flows and sets a mark, the packet is re-injected (repeat), the mark is saved
-in conntrack, and iptables applies the DSCP to every later packet in-kernel.
-Modes (switchable live with `mode <name>`, no restart):
-  rules    decides on the first packet (protocol / RTP heuristics)
-  ml       watches the first packets of the flow (sent as best effort meanwhile), then a decision
-           tree (scikit-learn) trained on flow behaviour decides (logic in /app/ml)
-  collect  same window, decided by the rules, and every flow is recorded with its true class
-           to /var/log/cls.flows.csv to retrain the model
-Prometheus metrics on :9100 (flows and marked packets per class, mode, ML live accuracy).
-Usage: python3 /app/vnf.py on [mode] | off | status | mode [mode] | train | logs
+"""Classifier VNF: picks a class for each new flow and marks its packets with a DSCP.
+
+Modes:
+  rules    looks at the protocol of the first packet
+  ml       looks at the first packets of the flow and asks the model in ml/
+  collect  same as rules, but saves every flow so the model can be trained with it
+
+Usage: vnf.py on [mode] | off | status | mode [mode] | train | logs
 """
 import csv
 import glob
@@ -22,6 +19,8 @@ import time
 
 ML_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ml")
 sys.path.insert(0, ML_DIR)
+from features import FEATURES, Flow
+from model import Model
 
 LOGFILE = "/var/log/cls.log"
 STATS = "/var/log/cls.stats.json"
@@ -29,32 +28,33 @@ MODEFILE = "/var/log/cls.mode"
 FLOWS_CSV = "/var/log/cls.flows.csv"
 MODEL = os.path.join(ML_DIR, "model.joblib")
 MODEL_META = os.path.join(ML_DIR, "model.meta.json")
-IN_IF = "eth0"      # only traffic coming from the client side is classified
+
+IN_IF = "eth0"
 QUEUE = 1
 METRICS_PORT = 9100
-PENDING = 4         # mark for packets of a flow still being observed: DF, not saved in conntrack
-CLASSES = {"voip": ("EF", 46, 1), "video": ("AF31", 26, 2), "bulk": ("BE", 0, 3)}  # label, dscp, mark
 MODES = ("rules", "ml", "collect")
-# ground truth for collect/evaluation only (the server each app talks to), never a model feature
-TRUTH = {"10.0.20.10": "voip", "10.0.20.20": "video", "10.0.20.30": "bulk"}
 
+# class: (label, dscp, iptables mark)
+CLASSES = {
+    "voip": ("EF", 46, 1),
+    "video": ("AF31", 26, 2),
+    "bulk": ("BE", 0, 3),
+}
+PENDING = 4  # mark for flows we haven't decided yet
 
-def truth_of(key):
-    """True class of a flow. In the lab video is UDP only, so a TCP connection to srv-video is
-    iperf3's control channel: a few small messages, best effort like any other control traffic."""
-    proto, _s, _sp, dst, _dp = key
-    t = TRUTH.get(dst, "")
-    return "bulk" if t == "video" and proto == "tcp" else t
+# which server each application uses, only needed to check if a decision was right
+SERVERS = {"10.0.20.10": "voip", "10.0.20.20": "video", "10.0.20.30": "bulk"}
 
-_lock = threading.Lock()
+log_lock = threading.Lock()
 
 
 def emit(line):
-    with _lock:
+    with log_lock:
         with open(LOGFILE, "a") as f:
             f.write(line + "\n")
         try:
-            with open("/proc/1/fd/1", "w") as out:   # shows up in `docker logs`
+            # so it also shows up in docker logs
+            with open("/proc/1/fd/1", "w") as out:
                 out.write(line + "\n")
         except OSError:
             pass
@@ -78,20 +78,25 @@ def on(mode=None):
     off()
     with open(MODEFILE, "w") as f:
         f.write(mode)
+
     base = ["-A", "FORWARD", "-i", IN_IF]
-    # 1. known flow: restore its mark from conntrack (only if no mark yet, so a mark set by
-    #    Scapy on a re-injected packet is not overwritten)
+
+    # flows we already know get their mark back from conntrack
     ipt(*base, "-m", "mark", "--mark", "0", "-j", "CONNMARK", "--restore-mark")
-    # 2. marked packet: remember the decision, set DSCP, accept (stays in the kernel)
-    for _label, dscp, mark in CLASSES.values():
-        ipt(*base, "-m", "mark", "--mark", str(mark), "-j", "CONNMARK", "--save-mark")
-        ipt(*base, "-m", "mark", "--mark", str(mark), "-j", "DSCP", "--set-dscp", str(dscp))
-        ipt(*base, "-m", "mark", "--mark", str(mark), "-j", "ACCEPT")
-    # 3. flow still being observed (ml/collect): best effort for now, the next packet comes back
+
+    for _, dscp, mark in CLASSES.values():
+        match = ["-m", "mark", "--mark", str(mark)]
+        ipt(*base, *match, "-j", "CONNMARK", "--save-mark")
+        ipt(*base, *match, "-j", "DSCP", "--set-dscp", str(dscp))
+        ipt(*base, *match, "-j", "ACCEPT")
+
+    # undecided flows go as best effort. The mark isn't saved, so the next packet is checked again
     ipt(*base, "-m", "mark", "--mark", str(PENDING), "-j", "DSCP", "--set-dscp", "0")
     ipt(*base, "-m", "mark", "--mark", str(PENDING), "-j", "ACCEPT")
-    # 4. unmarked (new or still undecided flow): ask Scapy; fail open if the daemon is down
+
+    # everything else goes to the daemon, or straight through if it isn't running
     ipt(*base, "-j", "NFQUEUE", "--queue-num", str(QUEUE), "--queue-bypass")
+
     subprocess.Popen([sys.executable, os.path.abspath(__file__), "daemon"],
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     emit(f"cls: classification active (Scapy + NFQUEUE, mode {mode})")
@@ -99,7 +104,8 @@ def on(mode=None):
 
 def read_mode():
     try:
-        return open(MODEFILE).read().strip()
+        with open(MODEFILE) as f:
+            return f.read().strip()
     except OSError:
         return "rules"
 
@@ -107,14 +113,14 @@ def read_mode():
 def classify_rules(ip):
     from scapy.layers.inet import ICMP, UDP
     if ip.haslayer(ICMP):
-        return "voip"                                  # ICMP stands in for VoIP probes
+        return "voip"  # our VoIP traffic is simulated with ping
     if ip.haslayer(UDP):
-        udp = ip[UDP]
-        data = bytes(udp.payload)
-        if len(data) >= 12 and data[0] >> 6 == 2 and 16384 <= udp.dport <= 32767:
-            return "voip"                              # RTP: version 2 + RTP port range
-        return "video"                                 # other UDP = streaming
-    return "bulk"                                      # TCP and anything else = best effort
+        data = bytes(ip[UDP].payload)
+        is_rtp = len(data) >= 12 and data[0] >> 6 == 2
+        if is_rtp and 16384 <= ip[UDP].dport <= 32767:
+            return "voip"
+        return "video"
+    return "bulk"
 
 
 def flow_key(ip):
@@ -123,32 +129,197 @@ def flow_key(ip):
         return ("tcp", ip.src, ip[TCP].sport, ip.dst, ip[TCP].dport)
     if ip.haslayer(UDP):
         return ("udp", ip.src, ip[UDP].sport, ip.dst, ip[UDP].dport)
-    if ip.haslayer(ICMP):                              # the echo id separates ping sessions,
-        return ("icmp", ip.src, ip[ICMP].id or 0, ip.dst, 0)   # as conntrack does
+    if ip.haslayer(ICMP):
+        return ("icmp", ip.src, ip[ICMP].id or 0, ip.dst, 0)
     return (str(ip.proto), ip.src, 0, ip.dst, 0)
 
 
+def real_class(key):
+    proto, _, _, dst, _ = key
+    cls = SERVERS.get(dst, "")
+    # video is always UDP here, the TCP connection is just iperf3 control
+    if cls == "video" and proto == "tcp":
+        return "bulk"
+    return cls
+
+
+def save_flow(mode, key, label, pred, vec):
+    is_new = not os.path.exists(FLOWS_CSV)
+    with open(FLOWS_CSV, "a", newline="") as f:
+        w = csv.writer(f)
+        if is_new:
+            w.writerow(["time", "mode", "flow", "label", "pred", *FEATURES])
+        w.writerow([time.strftime("%H:%M:%S"), mode, "%s %s:%s>%s:%s" % key, label, pred, *vec])
+
+
+class Classifier:
+    def __init__(self):
+        self.model = Model(MODEL)
+        self.mode = None
+        self.mode_mtime = None
+        self.last_check = 0
+        self.warned = False
+        self.flows = {}    # decided flows
+        self.pending = {}  # flows still being watched
+        self.counts = {c: 0 for c in CLASSES}
+        self.ml_correct = 0
+        self.ml_wrong = 0
+
+    def refresh(self, now):
+        """Check if the mode or the model changed, at most twice per second."""
+        if now - self.last_check < 0.5:
+            return
+        self.last_check = now
+        try:
+            mtime = os.stat(MODEFILE).st_mtime_ns
+        except OSError:
+            mtime = 0
+        if mtime != self.mode_mtime:
+            self.mode_mtime = mtime
+            self.mode = read_mode()
+            self.flows.clear()
+            self.pending.clear()
+            emit(f"cls: mode {self.mode}")
+        if self.model.reload():
+            emit(f"cls: model loaded ({self.model.describe()})")
+        if self.mode == "ml" and not self.model.ok and not self.warned:
+            self.warned = True
+            emit(f"cls: no model at {MODEL}, ml mode falls back to the rules")
+
+    def decide(self, ip, key, ts):
+        """Returns (class, reason), or None if we need to see more packets."""
+        if self.mode == "rules":
+            return classify_rules(ip), "rules"
+
+        flow = self.pending.get(key)
+        if flow is None:
+            if len(self.pending) > 20000:
+                self.pending.clear()
+            flow = self.pending[key] = Flow(key[0])
+        flow.add(ts, ip.len)
+        if not flow.ready():
+            return None
+        del self.pending[key]
+
+        vec = flow.vector()
+        use_ml = self.mode == "ml" and self.model.ok
+        if use_ml:
+            cls, prob = self.model.predict(vec)
+            reason = f"ml p={prob:.2f} n={len(flow.sizes)}"
+        else:
+            cls = classify_rules(ip)
+            reason = f"rules n={len(flow.sizes)}"
+
+        label = real_class(key)
+        save_flow(self.mode, key, label, cls, vec)
+        if use_ml and label:
+            if cls == label:
+                self.ml_correct += 1
+            else:
+                self.ml_wrong += 1
+        return cls, reason
+
+    def get_mark(self, pkt):
+        from scapy.layers.inet import IP
+        now = time.time()
+        self.refresh(now)
+        ip = IP(pkt.get_payload())
+        key = flow_key(ip)
+        if key in self.flows:
+            return CLASSES[self.flows[key]][2]
+
+        try:
+            ts = pkt.get_timestamp() or now
+        except AttributeError:
+            ts = now
+        result = self.decide(ip, key, ts)
+        if result is None:
+            return PENDING
+
+        cls, reason = result
+        if len(self.flows) > 50000:
+            self.flows.clear()
+        self.flows[key] = cls
+        self.counts[cls] += 1
+        label, dscp, mark = CLASSES[cls]
+        proto, src, sport, dst, dport = key
+        emit(f"{label:4} dscp={dscp:<2} {time.strftime('%H:%M:%S')} "
+             f"{proto} {src}:{sport} > {dst}:{dport}  [{reason}]")
+        return mark
+
+    def handle(self, pkt):
+        try:
+            mark = self.get_mark(pkt)
+        except Exception as e:
+            # let the packet through, a bug here shouldn't cut the traffic
+            emit(f"cls: error {type(e).__name__}: {e}")
+            pkt.accept()
+            return
+        pkt.set_mark(mark)
+        pkt.repeat()  # goes through the iptables rules again, now with the mark
+
+    def write_stats(self):
+        while True:
+            time.sleep(1)
+            with open(STATS, "w") as f:
+                json.dump({c: {"flows": n} for c, n in self.counts.items()}, f)
+
+
 def marked_packets():
-    """Packets marked per class (and still observed) from the mangle DSCP rule counters."""
-    names = {mark: c for c, (_l, _d, mark) in CLASSES.items()}
+    """Packets per class, read from the iptables counters."""
+    names = {mark: cls for cls, (_, _, mark) in CLASSES.items()}
     names[PENDING] = "observing"
     out = subprocess.run(["iptables", "-t", "mangle", "-L", "FORWARD", "-n", "-v", "-x"],
-                         capture_output=True, text=True).stdout.splitlines()[2:]
-    got = {}
-    for line in out:
-        f = line.split()
-        if len(f) > 2 and f[2] == "DSCP" and "mark match 0x" in line:
+                         capture_output=True, text=True).stdout
+    packets = {}
+    for line in out.splitlines()[2:]:
+        fields = line.split()
+        if len(fields) > 2 and fields[2] == "DSCP" and "mark match 0x" in line:
             mark = int(line.split("mark match 0x")[1].split()[0], 16)
             if mark in names:
-                got[names[mark]] = int(f[0])
-    return got
+                packets[names[mark]] = int(fields[0])
+    return packets
+
+
+class Metrics:
+    def __init__(self, classifier):
+        self.classifier = classifier
+
+    def collect(self):
+        from prometheus_client.core import CounterMetricFamily, GaugeMetricFamily
+        c = self.classifier
+
+        flows = CounterMetricFamily("qosi_cls_flows", "Flows classified per class",
+                                    labels=["traffic_class"])
+        for cls, n in c.counts.items():
+            flows.add_metric([cls], n)
+        yield flows
+
+        marked = CounterMetricFamily("qosi_cls_marked_packets", "Packets marked per class",
+                                     labels=["traffic_class"])
+        for cls, n in marked_packets().items():
+            marked.add_metric([cls], n)
+        yield marked
+
+        mode = GaugeMetricFamily("qosi_cls_mode", "Classifier mode (1 = active)", labels=["mode"])
+        current = read_mode()
+        for name in MODES:
+            mode.add_metric([name], 1 if name == current else 0)
+        yield mode
+
+        decisions = CounterMetricFamily("qosi_cls_ml_decisions",
+                                        "ML decisions checked against the true class",
+                                        labels=["result"])
+        decisions.add_metric(["correct"], c.ml_correct)
+        decisions.add_metric(["wrong"], c.ml_wrong)
+        yield decisions
 
 
 def serve_metrics(collector):
-    """Prometheus endpoint on :9100, read by Prometheus over CORE's control network."""
     from prometheus_client import REGISTRY, start_http_server
     REGISTRY.register(collector)
-    for _ in range(20):                       # the previous daemon may still hold the port
+    # after a restart the old process can still be using the port
+    for _ in range(20):
         try:
             start_http_server(METRICS_PORT)
             return
@@ -156,143 +327,16 @@ def serve_metrics(collector):
             time.sleep(0.5)
 
 
-def record(mode, key, truth, pred, vec):
-    """One row per decided flow (ml / collect): features, true class and decision."""
-    from features import FEATURES
-    new = not os.path.exists(FLOWS_CSV)
-    with open(FLOWS_CSV, "a", newline="") as f:
-        w = csv.writer(f)
-        if new:
-            w.writerow(["time", "mode", "flow", "label", "pred", *FEATURES])
-        w.writerow([time.strftime("%H:%M:%S"), mode, "%s %s:%s>%s:%s" % key, truth, pred, *vec])
-
-
 def daemon():
     from netfilterqueue import NetfilterQueue
-    from scapy.layers.inet import IP
-    from features import Flow
-    from model import Model
-    clf = Model(MODEL)
-    st = {"mode": None, "mtime": None, "checked": 0.0, "warned": False, "ml_ok": 0, "ml_wrong": 0}
-    flows = {}                                         # flow key -> class (decision cache)
-    pending = {}                                       # flow key -> Flow still being observed
-    counts = {c: 0 for c in CLASSES}
-
-    def refresh(now):
-        """Picks up a mode switch or a retrained model without restarting (checked every 0.5 s)."""
-        if now - st["checked"] < 0.5:
-            return
-        st["checked"] = now
-        try:
-            mt = os.stat(MODEFILE).st_mtime_ns
-        except OSError:
-            mt = 0
-        if mt != st["mtime"]:
-            st["mtime"], st["mode"] = mt, read_mode()
-            flows.clear()
-            pending.clear()
-            emit(f"cls: mode {st['mode']}")
-        if clf.reload():
-            emit(f"cls: model loaded ({clf.describe()})")
-        if st["mode"] == "ml" and not clf.ok and not st["warned"]:
-            st["warned"] = True
-            emit(f"cls: no model at {MODEL}, ml mode falls back to the rules")
-
-    def decide(ip, key, ts):
-        """Returns (class, how), or None while the flow is still being observed."""
-        if st["mode"] == "rules":
-            return classify_rules(ip), "rules"
-        fl = pending.get(key)
-        if fl is None:
-            if len(pending) > 20000:                   # flows that never fill the window
-                pending.clear()
-            fl = pending[key] = Flow(key[0])
-        fl.add(ts, ip.len)
-        if not fl.ready():
-            return None
-        del pending[key]
-        vec = fl.vector()
-        if st["mode"] == "ml" and clf.ok:
-            cls, p = clf.predict(vec)
-            how = f"ml p={p:.2f} n={len(fl.sizes)}"
-        else:
-            cls, how = classify_rules(ip), f"rules n={len(fl.sizes)}"
-        truth = truth_of(key)
-        record(st["mode"], key, truth, cls, vec)
-        if st["mode"] == "ml" and clf.ok and truth:           # live accuracy
-            st["ml_ok" if cls == truth else "ml_wrong"] += 1
-        return cls, how
-
-    def handle(pkt):
-        try:
-            now = time.time()
-            refresh(now)
-            ip = IP(pkt.get_payload())
-            key = flow_key(ip)
-            cls = flows.get(key)
-            if cls is None:
-                try:
-                    ts = pkt.get_timestamp() or now   # kernel arrival time when available
-                except AttributeError:
-                    ts = now
-                got = decide(ip, key, ts)
-                if got is None:                        # undecided: sent as best effort for now
-                    pkt.set_mark(PENDING)
-                    pkt.repeat()
-                    return
-                cls, how = got
-                if len(flows) > 50000:
-                    flows.clear()
-                flows[key] = cls
-                counts[cls] += 1
-                label, dscp, _ = CLASSES[cls]
-                p, s, sp, d, dp = key
-                emit(f"{label:4} dscp={dscp:<2} {time.strftime('%H:%M:%S')} {p} {s}:{sp} > {d}:{dp}"
-                     f"  [{how}]")
-            pkt.set_mark(CLASSES[cls][2])
-            pkt.repeat()                               # re-run the chain with the mark set
-            return
-        except Exception as e:                         # never drop a packet because of a bug
-            emit(f"cls: error {type(e).__name__}: {e}")
-        pkt.accept()
-
-    def write_stats():
-        while True:
-            time.sleep(1)
-            with open(STATS, "w") as f:
-                json.dump({c: {"flows": n} for c, n in dict(counts).items()}, f)
-
-    class Metrics:
-        """Read at every Prometheus scrape."""
-        def collect(self):
-            from prometheus_client.core import CounterMetricFamily, GaugeMetricFamily
-            f = CounterMetricFamily("qosi_cls_flows", "Flows classified per class", labels=["traffic_class"])
-            for c, n in dict(counts).items():
-                f.add_metric([c], n)
-            yield f
-            p = CounterMetricFamily("qosi_cls_marked_packets", "Packets marked per class",
-                                    labels=["traffic_class"])
-            for c, n in marked_packets().items():
-                p.add_metric([c], n)
-            yield p
-            m = GaugeMetricFamily("qosi_cls_mode", "Classifier mode (1 = active)", labels=["mode"])
-            current = read_mode()
-            for name in MODES:
-                m.add_metric([name], 1 if name == current else 0)
-            yield m
-            a = CounterMetricFamily("qosi_cls_ml_decisions", "ML decisions checked against the true class",
-                                    labels=["result"])
-            a.add_metric(["correct"], st["ml_ok"])
-            a.add_metric(["wrong"], st["ml_wrong"])
-            yield a
-
-    threading.Thread(target=write_stats, daemon=True).start()
-    serve_metrics(Metrics())
-    refresh(time.time())
-    emit(f"cls: classifier daemon started (mode {st['mode']})")
-    nfq = NetfilterQueue()
-    nfq.bind(QUEUE, handle, max_len=4096)
-    nfq.run()
+    classifier = Classifier()
+    threading.Thread(target=classifier.write_stats, daemon=True).start()
+    serve_metrics(Metrics(classifier))
+    classifier.refresh(time.time())
+    emit(f"cls: classifier daemon started (mode {classifier.mode})")
+    queue = NetfilterQueue()
+    queue.bind(QUEUE, classifier.handle, max_len=4096)
+    queue.run()
 
 
 def daemon_running():
@@ -300,7 +344,6 @@ def daemon_running():
 
 
 def mode(new=None):
-    """No argument: print the mode. With a mode: switch live, without restarting the daemon."""
     if new is None:
         print(read_mode())
         return
@@ -311,7 +354,8 @@ def mode(new=None):
         return
     with open(MODEFILE, "w") as f:
         f.write(new)
-    # forget the per-flow decisions kept in conntrack so running flows are reclassified too
+
+    # clear conntrack so flows that are already running get classified again
     try:
         flushed = subprocess.run(["conntrack", "-F"], capture_output=True).returncode == 0
     except FileNotFoundError:
@@ -325,7 +369,6 @@ def mode(new=None):
 
 
 def train():
-    """Retrains with the synthetic flows plus the ones recorded here; the daemon reloads it."""
     data = sorted(glob.glob(os.path.join(ML_DIR, "data", "*.csv")))
     if os.path.exists(FLOWS_CSV):
         data.append(FLOWS_CSV)
@@ -337,34 +380,42 @@ def logs():
     subprocess.run(["tail", "-n", "20", "-F", LOGFILE])
 
 
+def print_live_accuracy():
+    totals = {}
+    with open(FLOWS_CSV, newline="") as f:
+        for row in csv.DictReader(f):
+            if row["label"]:
+                ok, n = totals.get(row["mode"], (0, 0))
+                totals[row["mode"]] = (ok + (row["label"] == row["pred"]), n + 1)
+    for m, (ok, n) in totals.items():
+        print(f"--- live accuracy in {m} mode: {ok}/{n} flows = {ok / n * 100:.1f}%")
+
+
 def status():
-    print(f"--- mode: {read_mode()} (daemon {'running' if daemon_running() else 'NOT running'})",
-          flush=True)
+    state = "running" if daemon_running() else "NOT running"
+    print(f"--- mode: {read_mode()} (daemon {state})", flush=True)
     print("--- mangle rules (DSCP rules = packets per class, NFQUEUE = packets sent to Scapy)", flush=True)
     subprocess.run(["iptables", "-t", "mangle", "-L", "FORWARD", "-n", "-v", "-x"])
+
     print("--- flows classified by Scapy", flush=True)
     try:
-        for c, v in json.load(open(STATS)).items():
-            print(f"{c:6} dscp={CLASSES[c][1]:<2} flows={v['flows']}")
+        with open(STATS) as f:
+            for cls, v in json.load(f).items():
+                print(f"{cls:6} dscp={CLASSES[cls][1]:<2} flows={v['flows']}")
     except (OSError, ValueError):
         print("no stats yet")
+
     try:
         with open(MODEL_META) as f:
             meta = json.load(f)
-        mt = meta["metrics"]
-        print(f"--- ml model: {meta['model']}, {mt['train_flows']} training flows, holdout accuracy "
-              f"{mt['accuracy'] * 100:.1f}%, trained {mt['trained_at']}")
+        m = meta["metrics"]
+        print(f"--- ml model: {meta['model']}, {m['train_flows']} training flows, holdout accuracy "
+              f"{m['accuracy'] * 100:.1f}%, trained {m['trained_at']}")
     except (OSError, ValueError, KeyError):
         print("--- ml model: none")
-    try:   # live accuracy: decisions vs the true class of the server each flow went to
-        acc = {}
-        with open(FLOWS_CSV, newline="") as f:
-            for r in csv.DictReader(f):
-                if r["label"]:
-                    ok, n = acc.get(r["mode"], (0, 0))
-                    acc[r["mode"]] = (ok + (r["label"] == r["pred"]), n + 1)
-        for m, (ok, n) in acc.items():
-            print(f"--- live accuracy in {m} mode: {ok}/{n} flows = {ok / n * 100:.1f}%")
+
+    try:
+        print_live_accuracy()
     except (OSError, KeyError):
         pass
 
