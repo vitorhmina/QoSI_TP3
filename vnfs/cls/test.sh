@@ -7,6 +7,7 @@ case $WHAT in all|rules|ml) ;; *) echo "Usage: sudo bash vnfs/cls/test.sh [all|r
 S=$(ls -td /tmp/pycore.* 2>/dev/null | head -1)
 [ -n "$S" ] || { echo "No CORE session: open topology/chain.xml and press play"; exit 1; }
 r() { vcmd -c $S/$1 -- "${@:2}"; }
+RTP="$(cd "$(dirname "$0")/../.." && pwd)/tests/rtp.py"
 docker exec vnf-cls true 2>/dev/null \
     || { echo "vnf-cls is not running: press play in CORE"; exit 1; }
 r r1 ip route get 10.0.20.10 2>/dev/null | grep -q "via 10.0.100.2" \
@@ -37,6 +38,8 @@ fail() { echo "FAIL $*"; }
 docker exec vnf-cls python3 /app/vnf.py on rules > /dev/null
 r srv-video iperf3 -s -D -p 5301
 r srv-bulk  iperf3 -s -D -p 5301
+r srv-voip  python3 "$RTP" server &
+sleep 3  # the classifier daemon needs a moment to load Scapy, before that packets pass unmarked
 
 if [ "$WHAT" != ml ]; then
     echo "--- rules"
@@ -44,6 +47,8 @@ if [ "$WHAT" != ml ]; then
     check "voip  ICMP  -> EF" 0xb8 "${TOS[0]}"
     capture 1 "icmp and src 10.0.1.10" r c-voip ping -c 3 -W 1 -Q 0x20 10.0.20.10
     check "voip  client-set CS1 is overwritten -> EF" 0xb8 "${TOS[0]}"
+    capture 1 "udp and dst port 20000" r c-voip python3 "$RTP" client 10.0.20.10 -c 3
+    check "voip  RTP call -> EF" 0xb8 "${TOS[0]}"
     capture 1 "udp and dst port 5301" r c-video iperf3 -c 10.0.20.20 -p 5301 -u -b 1M -t 2
     check "video UDP   -> AF31" 0x68 "${TOS[0]}"
     capture 1 "tcp and dst port 5301 and src 10.0.1.30" r c-bulk iperf3 -c 10.0.20.30 -p 5301 -t 2
@@ -69,6 +74,9 @@ if [ "$WHAT" != rules ]; then
         capture 12 "icmp and src 10.0.1.10" r c-voip ping -c 15 -i 0.05 -W 1 10.0.20.10
         check "voip  ICMP  first packet, observed -> BE" 0x0 "${TOS[0]}"
         check "voip  ICMP  after the window       -> EF" 0xb8 "${TOS[-1]}"
+        capture 12 "udp and dst port 20000" r c-voip python3 "$RTP" client 10.0.20.10 -c 15
+        check "voip  RTP   first packet, observed -> BE" 0x0 "${TOS[0]}"
+        check "voip  RTP   after the window       -> EF" 0xb8 "${TOS[-1]}"
         capture 12 "udp and dst port 5301" r c-video iperf3 -c 10.0.20.20 -p 5301 -u -b 2M -t 3
         check "video UDP   first packet, observed -> BE" 0x0 "${TOS[0]}"
         check "video UDP   after the window       -> AF31" 0x68 "${TOS[-1]}"
@@ -80,5 +88,6 @@ fi
 
 r srv-video pkill iperf3
 r srv-bulk  pkill iperf3
+r srv-voip  pkill -f "rtp.py server"
 echo; docker exec vnf-cls python3 /app/vnf.py status
 docker exec vnf-cls python3 /app/vnf.py mode rules > /dev/null

@@ -11,12 +11,14 @@ import time
 VOIP_C, VIDEO_C, BULK_C = "10.0.1.10", "10.0.1.20", "10.0.1.30"
 VOIP_S, VIDEO_S, BULK_S = "10.0.20.10", "10.0.20.20", "10.0.20.30"
 PORT = "5301"
+RTP_PORTS = "16384:32767"  # usual RTP range, where real calls send their audio
 LOGFILE = "/var/log/fw.log"
 METRICS_PORT = 9100
 
 # name, source, destination, protocol, port
 ALLOW = [
-    ("voip", VOIP_C, VOIP_S, "icmp", None),
+    ("voip-rtp", VOIP_C, VOIP_S, "udp", RTP_PORTS),
+    ("voip-ping", VOIP_C, VOIP_S, "icmp", None),
     ("video-udp", VIDEO_C, VIDEO_S, "udp", PORT),
     ("video-tcp", VIDEO_C, VIDEO_S, "tcp", PORT),
     ("bulk", BULK_C, BULK_S, "tcp", PORT),

@@ -21,6 +21,7 @@ import latency
 import qosi
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+RTP = os.path.join(ROOT, "tests", "rtp.py")
 PORT = "5301"
 SRV_VOIP, SRV_VIDEO, SRV_BULK = "10.0.20.10", "10.0.20.20", "10.0.20.30"
 
@@ -138,14 +139,14 @@ def atk_worker(rng, deadline):
 
 
 def voip_worker(deadline, out):
-    log("STARTING voip   200 byte packets every 20 ms, continuous")
+    log("STARTING voip   RTP call, 200 byte packets every 20 ms, continuous")
     open(f"{out}/ping.txt", "w").close()
     while not stop.is_set() and deadline - time.time() > 2:
-        # one ping every 20 s, so there's a report now and then
+        # a new call every 20 s, so there's a report now and then
         duration = int(min(20, deadline - time.time()))
         try:
-            r = node("c-voip", "ping", "-i", "0.02", "-s", "172", "-w", str(duration),
-                     "-D", SRV_VOIP, timeout=duration + 15)
+            r = node("c-voip", "python3", RTP, "client", SRV_VOIP, "-i", "0.02", "-w", str(duration),
+                     "-D", timeout=duration + 15)
         except Exception as e:
             record("voip", "", detail=f"FAILED ({type(e).__name__})")
             stop.wait(2)
@@ -180,7 +181,8 @@ def main():
 
     for n in ("srv-video", "srv-bulk"):
         node(n, "pkill", "iperf3")
-    servers = []
+    servers = [subprocess.Popen(["vcmd", "-c", f"{session}/srv-voip", "--", "python3", RTP, "server"],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)]
     for n, log_file in (("srv-video", latency.VIDEO_LOG), ("srv-bulk", os.devnull)):
         servers.append(subprocess.Popen(["vcmd", "-c", f"{session}/{n}", "--",
                                          "iperf3", "-s", "-p", PORT, "--forceflush"],
@@ -218,11 +220,13 @@ def main():
             w.join()
     except KeyboardInterrupt:
         log("forced stop")
-        for n, program in (("c-video", "iperf3"), ("c-bulk", "iperf3"), ("c-voip", "ping"), ("atk", "ping")):
-            node(n, "pkill", program)
+        for n, program in (("c-video", "iperf3"), ("c-bulk", "iperf3"), ("c-voip", "rtp.py client"),
+                           ("atk", "ping")):
+            node(n, "pkill", "-f", program)
     finally:
         for n in ("srv-video", "srv-bulk"):
             node(n, "pkill", "iperf3")
+        node("srv-voip", "pkill", "-f", "rtp.py server")
         for s in servers:
             s.terminate()
 

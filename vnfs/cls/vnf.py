@@ -113,8 +113,9 @@ def read_mode():
 def classify_rules(ip):
     from scapy.layers.inet import ICMP, UDP
     if ip.haslayer(ICMP):
-        return "voip"  # our VoIP traffic is simulated with ping
+        return "voip"  # pings to the VoIP server (the firewall only lets c-voip's through)
     if ip.haslayer(UDP):
+        # a real call: RTP (version 2) to a port in the usual RTP range
         data = bytes(ip[UDP].payload)
         is_rtp = len(data) >= 12 and data[0] >> 6 == 2
         if is_rtp and 16384 <= ip[UDP].dport <= 32767:

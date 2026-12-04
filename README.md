@@ -32,7 +32,7 @@ The policer shapes slightly below the 20 Mbit/s link so the queue forms in `vnf-
 
 | Class | Traffic | Generated with | DSCP | HTB rate / ceil | Priority |
 | --- | --- | --- | --- | --- | --- |
-| VoIP | real-time | `ping` | EF (46) | 1 / 19 Mbit/s | 0 |
+| VoIP | real-time | RTP over UDP (`tests/rtp.py`) | EF (46) | 1 / 19 Mbit/s | 0 |
 | Video | streaming | `iperf3` UDP | AF31 (26) | 13 / 19 Mbit/s | 1 |
 | Bulk | best effort | `iperf3` TCP | DF (0) | 5 / 19 Mbit/s | 2 |
 
@@ -40,7 +40,7 @@ When the link is full, bulk gives way to video but always keeps about 25 % of it
 
 ## ML classification
 
-Besides the rules (ICMP → VoIP, UDP → video, TCP → bulk), the classifier has an ML mode that also looks at how a flow behaves, not just its protocol. It watches the first 8 packets of each flow (or fewer if the flow is slow, after 1 s) and a scikit-learn decision tree picks the class from 13 features: protocol, packet sizes (mean, deviation, min, max, share of small and large packets), inter-arrival times (mean, deviation, max) and rate. IPs and ports are not used. While a flow is being watched its packets go as best effort; after that it gets its DSCP like in rules mode.
+Besides the rules (RTP to the RTP port range or ICMP → VoIP, other UDP → video, TCP → bulk), the classifier has an ML mode that also looks at how a flow behaves, not just its protocol. It watches the first 8 packets of each flow (or fewer if the flow is slow, after 1 s) and a scikit-learn decision tree picks the class from 13 features: protocol, packet sizes (mean, deviation, min, max, share of small and large packets), inter-arrival times (mean, deviation, max) and rate. IPs and ports are not used. While a flow is being watched its packets go as best effort; after that it gets its DSCP like in rules mode.
 
 ### Modes
 
@@ -165,6 +165,8 @@ sudo docker rm -f vnf-fw vnf-cls vnf-pol vnf-mon
 for i in $(ip -o link | grep -o 'beth[0-9.]*' | sort -u); do sudo ip link del $i; done
 ```
 
+If the VNF tests see no traffic at all (all firewall counters at 0), r1 may have started without its route to the chain (seen after rebooting the VM). Set it again with `sudo python3 orchestrator/qosi.py chain`.
+
 To compare with the direct link, switch the path (the test scripts do this by themselves):
 
 ```bash
@@ -202,7 +204,7 @@ sudo python3 tests/traffic.py --duration 300 --seed 42 --atk  # random traffic
 sudo python3 tests/cls_accuracy.py --name accuracy --duration 300 --seed 42   # rules vs ML accuracy
 ```
 
-The scenarios run the same load through different setups: `bypass` (direct link, no VNFs), `off` (chain with the VNFs off, i.e. the cost of the extra hops), `nopol` (firewall and classifier on, policer off) and `on` (everything on). VoIP is emulated like a G.711 call (200-byte packets every 20 ms), video as an 8 Mbit/s HD stream and bulk as 4 TCP transfers. Results are saved in `results/<name>/`. Git only keeps the final ones: `final`, `accuracy`, `load`, `loss`, `delay` and `tuning`.
+The scenarios run the same load through different setups: `bypass` (direct link, no VNFs), `off` (chain with the VNFs off, i.e. the cost of the extra hops), `nopol` (firewall and classifier on, policer off) and `on` (everything on). VoIP is a real RTP stream like a G.711 call (200-byte packets every 20 ms to UDP port 20000, sent back by `srv-voip` to measure the round trip time; see `tests/rtp.py`), video as an 8 Mbit/s HD stream and bulk as 4 TCP transfers. Results are saved in `results/<name>/`. Git only keeps the final ones: `final`, `accuracy`, `load`, `loss`, `delay` and `tuning`.
 
 ## Repository
 
