@@ -65,6 +65,12 @@ def loss_percent(last_seq, received):
     return 100 * sum(seq not in received for seq in sent) / len(sent)
 
 
+def start_rtp_server():
+    # it exits by itself if there's already one running
+    subprocess.Popen(["vcmd", "-c", f"{session}/srv-voip", "--", "python3", RTP, "server"],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
 def read_ping(output):
     """Updates the VoIP values every second."""
     rtts = []
@@ -85,6 +91,9 @@ def read_ping(output):
                 rtts.append(float(rtt[1]))
 
         if time.monotonic() - last_update >= 1:
+            if not rtts:
+                # the other test scripts stop the server when they finish
+                start_rtp_server()
             values["voip_latency_ms"] = average(rtts)
             values["voip_jitter_ms"] = jitter(rtts)
             values["voip_loss_percent"] = loss_percent(last_seq, received)
@@ -96,9 +105,7 @@ def watch_voip():
     global session
     while True:
         session = qosi.find_session()
-        # the RTP echo server on srv-voip (it exits by itself if one is already running)
-        subprocess.Popen(["vcmd", "-c", f"{session}/srv-voip", "--", "python3", RTP, "server"],
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        start_rtp_server()
         time.sleep(0.5)
         # a separate RTP stream, 10 packets per second; -O also prints the packets with no reply
         ping = subprocess.Popen(["vcmd", "-c", f"{session}/c-voip", "--",
