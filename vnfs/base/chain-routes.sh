@@ -1,14 +1,13 @@
 #!/bin/bash
-# Sets the chain routes of a VNF. Runs in the background at container start, because CORE
-# adds the interfaces only after the container is up.
-# Every VNF is wired the same way: eth0 faces the clients and eth1 the servers, on /30 links,
-# so the previous hop is our eth0 address - 1 and the next hop is our eth1 address + 1.
+# Adds the routes of a VNF: clients through eth0, servers through eth1.
+# The links are /30, so the previous VNF is our eth0 address - 1 and the next one is eth1 + 1.
 CLIENTS=${CLIENTS:-10.0.1.0/24}
 SERVERS=${SERVERS:-10.0.20.0/24}
 
 addr() { ip -4 -o addr show dev "$1" 2>/dev/null | awk '{print $4}' | cut -d/ -f1; }
 shift_ip() { local a b c d; IFS=. read -r a b c d <<< "$1"; echo "$a.$b.$c.$((d + $2))"; }
 
+# CORE only creates the interfaces after the container starts
 for _ in $(seq 1 240); do
     a0=$(addr eth0); a1=$(addr eth1)
     [ -n "$a0" ] && [ -n "$a1" ] && break

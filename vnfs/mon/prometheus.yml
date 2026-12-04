@@ -1,9 +1,7 @@
 global:
   scrape_interval: 1s
 scrape_configs:
-  # Every VNF exports its metrics on :9100. Prometheus (host network) reaches them over CORE's
-  # control network 172.16.0.0/24, where each node's address is 172.16.0.<node id in chain.xml>.
-  # A VNF that is off has no exporter, so its "up" metric is 0 on the dashboard.
+  # CORE control network: the last number is the node id in chain.xml
   - job_name: qosi
     static_configs:
       - targets: ["172.16.0.16:9100"]

@@ -1,8 +1,6 @@
 #!/bin/bash
-# QoSI TP3 setup: turns a fresh Ubuntu 22.04 or newer machine (VM, or WSL 2 with systemd) into a working
-# lab: CORE, Docker, kernel modules, the VNF images, Prometheus and Grafana. Safe to re-run.
-# Usage (from the repo root):  sudo bash setup.sh
-# Optional: CORE_VERSION=9.2.0 sudo -E bash setup.sh   (CORE release to install if missing)
+# Installs everything the project needs (Ubuntu 22.04 or newer). Can be run again without problems.
+# Usage: sudo bash setup.sh
 set -u
 
 [ "$(id -u)" -eq 0 ] || { echo "Run with sudo: sudo bash setup.sh"; exit 1; }
@@ -36,7 +34,7 @@ apt-get install -y -qq docker.io iperf3 traceroute curl wget iproute2 iptables i
     util-linux ca-certificates >/dev/null \
     && ok "base packages" || warn "some base packages failed to install"
 
-# Compose and buildx: package names differ between Ubuntu releases
+# these packages have different names depending on the Ubuntu version
 if ! docker compose version >/dev/null 2>&1; then
     apt-get install -y -qq docker-compose-v2 >/dev/null 2>&1 \
         || apt-get install -y -qq docker-compose-plugin >/dev/null 2>&1 \
@@ -91,7 +89,8 @@ for m in $MODS; do
     else warn "module $m not available (may be built into the kernel; the VNF tests will tell)"; fi
 done
 
-echo "== 6. Host forwarding policy (Docker sets FORWARD to DROP, which breaks CORE links)"
+echo "== 6. Host forwarding policy"
+# Docker sets this to DROP, and then the CORE nodes can't reach each other
 iptables -P FORWARD ACCEPT && ok "FORWARD policy ACCEPT (the topology sets it again on every play)"
 
 echo "== 7. Repo files"
@@ -102,13 +101,11 @@ mkdir -p results && chown "$REAL_USER" results
 
 echo "== 8. Docker images and monitoring (VNFs, Prometheus, Grafana)"
 build_images() {
-    # Normal case: docker compose. Builds need Docker's bridge (docker0) for internet access.
     if ip link show docker0 >/dev/null 2>&1; then
         docker compose build
         return
     fi
-    # No bridge even after a restart (Docker's bridge disabled on this machine): build the same
-    # images with the host network instead. FROM qosi-base then uses the local base image.
+    # without docker0 the builds have no internet, so use the host network
     echo "no Docker bridge on this machine: building with the host network"
     docker build --network host -t qosi-base vnfs/base || return 1
     for v in fw cls pol mon; do
@@ -118,7 +115,7 @@ build_images() {
 
 if docker info >/dev/null 2>&1; then
     if ! ip link show docker0 >/dev/null 2>&1; then
-        # CORE can delete Docker's bridge; restarting Docker recreates it
+        # CORE sometimes deletes docker0, it comes back when Docker restarts
         if has_systemd; then systemctl restart docker; else service docker restart >/dev/null 2>&1; fi
         sleep 2
         ip link show docker0 >/dev/null 2>&1 && ok "Docker bridge was missing: restarted Docker" \

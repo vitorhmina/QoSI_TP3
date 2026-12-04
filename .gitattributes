@@ -1,5 +1,4 @@
-# Everything in this repo runs on Linux (CORE VM / WSL): always use LF line endings, even when
-# it is checked out on Windows with core.autocrlf, otherwise bash and Python scripts break.
+# the scripts don't run on Linux with Windows line endings
 * text=auto eol=lf
 *.png binary
 *.pdf binary

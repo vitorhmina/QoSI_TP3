@@ -170,8 +170,7 @@
   <session_origin lat="47.579166412353516" lon="-122.13232421875" alt="2.0" scale="150.0"/>
   <session_hooks>
     <hook name="prepare_host.sh" state="3">#!/bin/sh
-# Runs on the host while the session starts.
-# Docker sets the host FORWARD policy to DROP, which breaks CORE links: allow forwarding.
+# Docker sets this to DROP, and then the CORE nodes can't reach each other
 iptables -P FORWARD ACCEPT || true
 </hook>
   </session_hooks>
