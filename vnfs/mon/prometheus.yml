@@ -12,3 +12,8 @@ scrape_configs:
         labels: { vnf: pol }
       - targets: ["172.16.0.10:9100"]
         labels: { vnf: mon }
+
+  # tests/latency.py
+  - job_name: latency
+    static_configs:
+      - targets: ["localhost:9101"]

@@ -29,9 +29,9 @@ PHASES = {
              "streams": [1], "cap": ["2M", "4M"], "bulk_time": (5, 15)},
     "normal": {"weight": 4, "gap": (2, 8), "video": [2, 4, 8], "video_time": (6, 15),
                "streams": [1, 2, 3], "cap": [None, "8M"], "bulk_time": (8, 20)},
-    "busy": {"weight": 3, "gap": (0, 3), "video": [8, 12, 16], "video_time": (8, 20),
+    "busy": {"weight": 3, "gap": (0, 3), "video": [6, 8, 10], "video_time": (8, 20),
              "streams": [2, 4], "cap": [None], "bulk_time": (10, 30)},
-    "storm": {"weight": 1, "gap": (0, 1), "video": [12, 16], "video_time": (10, 25),
+    "storm": {"weight": 1, "gap": (0, 1), "video": [8, 10], "video_time": (10, 25),
               "streams": [4, 6, 8], "cap": [None], "bulk_time": (15, 40)},
 }
 

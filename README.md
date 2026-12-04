@@ -33,10 +33,10 @@ The policer shapes slightly below the 20 Mbit/s link so the queue forms in `vnf-
 | Class | Traffic | Generated with | DSCP | HTB rate / ceil | Priority |
 | --- | --- | --- | --- | --- | --- |
 | VoIP | real-time | `ping` | EF (46) | 1 / 19 Mbit/s | 0 |
-| Video | streaming | `iperf3` UDP | AF31 (26) | 9 / 19 Mbit/s | 1 |
-| Bulk | best effort | `iperf3` TCP | DF (0) | 9 / 19 Mbit/s | 2 |
+| Video | streaming | `iperf3` UDP | AF31 (26) | 13 / 19 Mbit/s | 1 |
+| Bulk | best effort | `iperf3` TCP | DF (0) | 5 / 19 Mbit/s | 2 |
 
-The bulk ceiling can be lowered with `BULK_CEIL` (e.g. `12mbit`) to police it harder.
+When the link is full, bulk gives way to video but always keeps about 25 % of it, which is what [Cisco recommends](https://www3-realm.cisco.com/en/US/docs/solutions/Enterprise/WAN_and_MAN/QoS_SRND/WANQoS.html) for best effort traffic. The bulk ceiling can be lowered with `BULK_CEIL` (e.g. `12mbit`) to police it harder.
 
 ## ML classification
 
@@ -109,6 +109,8 @@ sudo docker compose build cls
 
 ## Results
 
+These results are from before we changed the guaranteed rates (video and bulk had 9 Mbit/s each).
+
 Measured with `tests/run_tests.py --runs 3`: VoIP simulated with ping (200-byte packets every 20 ms, like a G.711 call) for 35 s, an 8 Mbit/s UDP video stream for 30 s, and 4 TCP bulk transfers starting at 5 s, which saturates the 20 Mbit/s link. The same load goes through four setups: `bypass` (direct link, no VNFs), `off` (chain with the VNFs off), `nopol` (firewall and classifier on, policer off) and `on` (everything on). Values are mean ± standard deviation over 3 runs.
 
 | Metric | bypass | off | nopol | on |
@@ -179,7 +181,7 @@ docker exec vnf-pol python3 /app/vnf.py on | off | status | logs
 docker exec vnf-mon python3 /app/vnf.py on | off | status | metrics | logs
 ```
 
-Grafana is at <http://localhost:3000>. Every VNF exports its own metrics to Prometheus (`:9100`, over CORE's control network), and a single dashboard shows them by QoS aspect: VNF status and bottleneck use, throughput and packets per class after the chain, firewall allowed/dropped packets and new flows, classifier marking, flows per class and ML live accuracy, and the policer's per-class rate, drops and queue backlog.
+Grafana is at <http://localhost:3000>. Every VNF exports its own metrics to Prometheus (`:9100`, over CORE's control network), and a single dashboard shows them by QoS aspect: VNF status and bottleneck use, VoIP latency, jitter and loss (while `tests/latency.py` is running), throughput and packets per class after the chain, firewall allowed/dropped packets and new flows, classifier marking, flows per class and ML live accuracy, and the policer's per-class rate, drops and queue backlog.
 
 ### Tests and experiments
 
@@ -198,6 +200,7 @@ sudo python3 tests/sweep.py --name policer --scenarios nopol on --video 8M 16M
 sudo python3 tests/sweep.py --name tuning  --scenarios on --runs 3 --bulk-ceil 10mbit 14mbit 19mbit
 
 sudo python3 tests/traffic.py --duration 300 --seed 42 --atk  # random traffic
+sudo python3 tests/latency.py                                 # live VoIP latency, jitter and loss in Grafana
 sudo python3 tests/cls_accuracy.py --name accuracy --duration 300 --seed 42   # rules vs ML accuracy
 ```
 
