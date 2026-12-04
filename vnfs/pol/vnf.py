@@ -2,7 +2,7 @@
 """Policer VNF: limits and prioritises each class with HTB.
 
 Usage: vnf.py on|off|status|logs
-Set BULK_CEIL (9mbit or more) to limit bulk traffic harder.
+Set BULK_CEIL (5mbit or more) to limit bulk traffic harder.
 """
 import os
 import re
@@ -17,10 +17,11 @@ TOTAL = "19mbit"  # a bit less than the 20 Mbit/s link, so the queue builds up h
 BULK_CEIL = os.environ.get("BULK_CEIL", TOTAL)
 
 # name, class id, tos byte, rate, ceil, priority, queue
+# the rate is served before the priority, so video needs a bigger one than bulk
 CLASSES = [
     ("voip", 10, "0xb8", "1mbit", TOTAL, 0, ["pfifo", "limit", "50"]),
-    ("video", 20, "0x68", "9mbit", TOTAL, 1, ["pfifo", "limit", "200"]),
-    ("bulk", 30, None, "9mbit", BULK_CEIL, 2, ["fq_codel"]),
+    ("video", 20, "0x68", "13mbit", TOTAL, 1, ["pfifo", "limit", "200"]),
+    ("bulk", 30, None, "5mbit", BULK_CEIL, 2, ["fq_codel"]),
 ]
 
 

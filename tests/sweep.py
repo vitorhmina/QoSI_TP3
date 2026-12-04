@@ -123,7 +123,7 @@ def main():
     ap.add_argument("--loss", nargs="+", default=["0%"])
     ap.add_argument("--video", nargs="+", default=[rt.VIDEO_BW], help="video rate")
     ap.add_argument("--bulk-streams", nargs="+", type=int, default=[4])
-    ap.add_argument("--bulk-ceil", nargs="+", default=["default"], help="limit for bulk, 9mbit or more")
+    ap.add_argument("--bulk-ceil", nargs="+", default=["default"], help="limit for bulk, 5mbit or more")
     ap.add_argument("--cls-mode", nargs="+", default=["rules"], choices=["rules", "ml", "collect"])
     ap.add_argument("--voip-interval", nargs="+", default=[rt.VOIP_INTERVAL], help="seconds between packets")
     ap.add_argument("--duration", type=int, default=0, help="seconds of video (default 30)")
