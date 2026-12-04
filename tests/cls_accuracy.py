@@ -1,10 +1,7 @@
 #!/usr/bin/env python3
-"""Classification accuracy under random traffic: rules vs ML on the same traffic (same seed).
+"""Compares the rules with the ML model, using the same random traffic for both.
+
 Usage: sudo python3 tests/cls_accuracy.py [--duration 180] [--seed N] [--modes rules ml]
-For each mode the classifier records every flow it decides with its true class (the server it
-talks to), while tests/traffic.py generates random VoIP / video / bulk traffic.
-Results: results/cls_acc_<time>_seed<N>/ with summary.csv, <mode>/flows.csv (every decision),
-<mode>/errors.csv (misclassified flows) and the traffic log of each run.
 """
 import argparse
 import csv
@@ -17,8 +14,10 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CLASSES = ["voip", "video", "bulk"]
-VNF_MODE = {"rules": "collect", "ml": "ml"}    # collect = rules decision, recorded per flow
 FLOWS = "/var/log/cls.flows.csv"
+
+# the rules mode doesn't save the flows, collect makes the same decisions and does
+VNF_MODE = {"rules": "collect", "ml": "ml"}
 
 
 def sh(*cmd, check=True):
@@ -28,7 +27,7 @@ def sh(*cmd, check=True):
     return r
 
 
-def preflight():
+def check_setup():
     if os.geteuid() != 0:
         sys.exit("Run with sudo.")
     sessions = sorted(glob.glob("/tmp/pycore.*"), key=os.path.getmtime, reverse=True)
@@ -36,42 +35,50 @@ def preflight():
         sys.exit("No CORE session: open topology/chain.xml and press play.")
     if sh("docker", "exec", "vnf-cls", "true", check=False).returncode:
         sys.exit("vnf-cls is not running: press play in CORE.")
-    route = sh("vcmd", "-c", f"{sessions[0]}/r1", "--", "ip", "route", "get", "10.0.20.10",
-               check=False).stdout
-    if "10.0.100.2" not in route:
+    route = sh("vcmd", "-c", f"{sessions[0]}/r1", "--", "ip", "route", "get", "10.0.20.10", check=False)
+    if "10.0.100.2" not in route.stdout:
         sys.exit("Traffic is not going through the VNF chain: sudo python3 orchestrator/qosi.py chain")
 
 
-def run_mode(mode, a, out):
+def run_mode(mode, duration, seed, out):
     os.makedirs(out, exist_ok=True)
     sh("docker", "exec", "vnf-cls", "python3", "/app/vnf.py", "on", VNF_MODE[mode])
     sh("docker", "exec", "vnf-cls", "rm", "-f", FLOWS)
-    sh("docker", "exec", "vnf-cls", "conntrack", "-F", check=False)   # no decisions carried over
+    sh("docker", "exec", "vnf-cls", "conntrack", "-F", check=False)
     time.sleep(1)
-    print(f"\n=== {mode}: {a.duration}s of random traffic (seed {a.seed}) ===", flush=True)
-    subprocess.run([sys.executable, os.path.join(ROOT, "tests", "traffic.py"), "--duration",
-                    str(a.duration), "--seed", str(a.seed), "--out", os.path.join(out, "traffic")])
+
+    print(f"\n=== {mode}: {duration}s of random traffic (seed {seed}) ===", flush=True)
+    subprocess.run([sys.executable, f"{ROOT}/tests/traffic.py", "--duration", str(duration),
+                    "--seed", str(seed), "--out", f"{out}/traffic"])
     time.sleep(2)
-    if sh("docker", "cp", f"vnf-cls:{FLOWS}", os.path.join(out, "flows.csv"), check=False).returncode:
+
+    if sh("docker", "cp", f"vnf-cls:{FLOWS}", f"{out}/flows.csv", check=False).returncode:
         print(f"no flows recorded in {mode} mode")
         return []
-    with open(os.path.join(out, "flows.csv"), newline="") as f:
+    with open(f"{out}/flows.csv", newline="") as f:
         return [r for r in csv.DictReader(f) if r["label"] in CLASSES]
 
 
 def metrics(rows):
-    conf = {t: {p: 0 for p in CLASSES} for t in CLASSES}
+    """Returns the scores and the confusion matrix (conf[real class][predicted class])."""
+    conf = {c: {p: 0 for p in CLASSES} for c in CLASSES}
     for r in rows:
         conf[r["label"]][r["pred"]] += 1
-    m = {"flows": len(rows), "accuracy": sum(conf[c][c] for c in CLASSES) / max(1, len(rows))}
+
+    correct = sum(conf[c][c] for c in CLASSES)
+    m = {"flows": len(rows), "accuracy": correct / max(1, len(rows))}
     for c in CLASSES:
-        tp = conf[c][c]
-        pred_n = sum(conf[t][c] for t in CLASSES)
-        true_n = sum(conf[c].values())
-        p = tp / pred_n if pred_n else 0.0
-        rc = tp / true_n if true_n else 0.0
-        m[f"{c}_n"], m[f"{c}_precision"], m[f"{c}_recall"] = true_n, p, rc
-        m[f"{c}_f1"] = 2 * p * rc / (p + rc) if p + rc else 0.0
+        total = sum(conf[c].values())
+        predicted = sum(conf[real][c] for real in CLASSES)
+        precision = conf[c][c] / predicted if predicted else 0.0
+        recall = conf[c][c] / total if total else 0.0
+        f1 = 0.0
+        if precision + recall > 0:
+            f1 = 2 * precision * recall / (precision + recall)
+        m[f"{c}_n"] = total
+        m[f"{c}_precision"] = precision
+        m[f"{c}_recall"] = recall
+        m[f"{c}_f1"] = f1
     m["macro_f1"] = sum(m[f"{c}_f1"] for c in CLASSES) / len(CLASSES)
     return m, conf
 
@@ -82,10 +89,11 @@ def show(mode, m, conf, rows, out):
     print("confusion (rows = true, cols = predicted)")
     print("         " + "".join(f"{c:>8}" for c in CLASSES) + "   precision  recall")
     for c in CLASSES:
-        print(f"{c:8} " + "".join(f"{conf[c][p]:8}" for p in CLASSES)
-              + f"   {m[f'{c}_precision'] * 100:8.1f}%  {m[f'{c}_recall'] * 100:5.1f}%")
+        counts = "".join(f"{conf[c][p]:8}" for p in CLASSES)
+        print(f"{c:8} {counts}   {m[f'{c}_precision'] * 100:8.1f}%  {m[f'{c}_recall'] * 100:5.1f}%")
+
     errors = [r for r in rows if r["label"] != r["pred"]]
-    with open(os.path.join(out, "errors.csv"), "w", newline="") as f:
+    with open(f"{out}/errors.csv", "w", newline="") as f:
         if errors:
             w = csv.DictWriter(f, fieldnames=list(errors[0]))
             w.writeheader()
@@ -99,27 +107,33 @@ def show(mode, m, conf, rows, out):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--duration", type=int, default=180, help="seconds of traffic per mode")
-    ap.add_argument("--seed", type=int, default=None, help="same seed = same traffic schedule")
+    ap.add_argument("--seed", type=int)
     ap.add_argument("--modes", nargs="+", default=["rules", "ml"], choices=list(VNF_MODE))
-    ap.add_argument("--name", default=None)
+    ap.add_argument("--name")
     a = ap.parse_args()
-    preflight()
-    a.seed = a.seed if a.seed is not None else random.randrange(1, 10**6)
-    base = os.path.join(ROOT, "results", a.name or f"cls_acc_{time.strftime('%Y%m%d_%H%M%S')}_seed{a.seed}")
+    check_setup()
+
+    seed = a.seed if a.seed is not None else random.randrange(1, 10**6)
+    name = a.name or f"cls_acc_{time.strftime('%Y%m%d_%H%M%S')}_seed{seed}"
+    base = f"{ROOT}/results/{name}"
 
     summary = []
     for mode in a.modes:
-        rows = run_mode(mode, a, os.path.join(base, mode))
+        out = f"{base}/{mode}"
+        rows = run_mode(mode, a.duration, seed, out)
         m, conf = metrics(rows)
-        show(mode, m, conf, rows, os.path.join(base, mode))
-        summary.append({"mode": mode, "seed": a.seed, "duration": a.duration,
-                        **{k: round(v, 4) if isinstance(v, float) else v for k, v in m.items()}})
+        show(mode, m, conf, rows, out)
+        row = {"mode": mode, "seed": seed, "duration": a.duration}
+        for k, v in m.items():
+            row[k] = round(v, 4)
+        summary.append(row)
     sh("docker", "exec", "vnf-cls", "python3", "/app/vnf.py", "on", "rules")
 
-    with open(os.path.join(base, "summary.csv"), "w", newline="") as f:
+    with open(f"{base}/summary.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(summary[0]))
         w.writeheader()
         w.writerows(summary)
+
     print(f"\n{'mode':6} {'flows':>6} {'accuracy':>9} {'macro F1':>9}  "
           + "  ".join(f"{c + ' F1':>8}" for c in CLASSES))
     for s in summary:
