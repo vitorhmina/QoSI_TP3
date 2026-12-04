@@ -21,6 +21,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "orchestrator"))
+import latency
 import qosi
 
 PORT = "5301"
@@ -70,11 +71,12 @@ def vnf(name, action):
 def start_servers():
     for n in ("srv-video", "srv-bulk"):
         run(n, "pkill", "iperf3")
-    servers = []
-    for n in ("srv-video", "srv-bulk"):
-        servers.append(subprocess.Popen(vcmd(n) + ["iperf3", "-s", "-p", PORT],
-                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+    servers = [
+        start("srv-video", latency.VIDEO_LOG, "iperf3", "-s", "-p", PORT, "--forceflush"),
+        start("srv-bulk", os.devnull, "iperf3", "-s", "-p", PORT),
+    ]
     time.sleep(1)
+    latency.start()
     return servers
 
 

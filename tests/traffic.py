@@ -8,7 +8,6 @@ Without --duration it runs until Ctrl+C.
 """
 import argparse
 import csv
-import glob
 import json
 import os
 import random
@@ -17,6 +16,9 @@ import subprocess
 import sys
 import threading
 import time
+
+import latency
+import qosi
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PORT = "5301"
@@ -41,13 +43,6 @@ start_time = time.time()
 events = []
 lock = threading.Lock()
 stop = threading.Event()
-
-
-def find_session():
-    for d in sorted(glob.glob("/tmp/pycore.*"), key=os.path.getmtime, reverse=True):
-        if os.path.exists(f"{d}/r1.pid"):
-            return d
-    sys.exit("No active CORE session: open topology/chain.xml and press play.")
 
 
 def node(name, *cmd, timeout=None):
@@ -161,8 +156,10 @@ def voip_worker(deadline, out, size, interval):
         rtt = re.search(r"rtt min/avg/max/mdev = [\d.]+/([\d.]+)/([\d.]+)/", r.stdout)
         loss = re.search(r"([\d.]+)% packet loss", r.stdout)
         if rtt:
+            rtts = [float(t) for t in re.findall(r"time=([\d.]+) ms", r.stdout)]
             record("voip", "", verb="REPORT",
-                   detail=f"RTT avg {rtt[1]} max {rtt[2]} ms, loss {loss[1] if loss else '?'}%")
+                   detail=f"RTT avg {rtt[1]} max {rtt[2]} ms, jitter {latency.jitter(rtts):.2f} ms, "
+                          f"loss {loss[1] if loss else '?'}%")
 
 
 def main():
@@ -178,7 +175,7 @@ def main():
     if os.geteuid() != 0:
         sys.exit("Run with sudo.")
 
-    session = find_session()
+    session = qosi.find_session()
     seed = a.seed if a.seed is not None else random.randrange(1, 10**6)
     out = a.out or f"{ROOT}/results/traffic_{time.strftime('%Y%m%d_%H%M%S')}_seed{seed}"
     os.makedirs(out, exist_ok=True)
@@ -187,11 +184,13 @@ def main():
     for n in ("srv-video", "srv-bulk"):
         node(n, "pkill", "iperf3")
     servers = []
-    for n in ("srv-video", "srv-bulk"):
-        servers.append(subprocess.Popen(["vcmd", "-c", f"{session}/{n}", "--", "iperf3", "-s", "-p", PORT],
-                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    for n, log_file in (("srv-video", latency.VIDEO_LOG), ("srv-bulk", os.devnull)):
+        servers.append(subprocess.Popen(["vcmd", "-c", f"{session}/{n}", "--",
+                                         "iperf3", "-s", "-p", PORT, "--forceflush"],
+                                        stdout=open(log_file, "w"), stderr=subprocess.DEVNULL,
                                         start_new_session=True))
     time.sleep(1)
+    latency.start()
 
     start_time = time.time()
     print(f"Random traffic: {f'{a.duration}s' if a.duration else 'until Ctrl+C'}, seed {seed}")
