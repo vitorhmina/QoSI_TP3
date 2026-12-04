@@ -181,7 +181,7 @@ docker exec vnf-pol python3 /app/vnf.py on | off | status | logs
 docker exec vnf-mon python3 /app/vnf.py on | off | status | metrics | logs
 ```
 
-Grafana is at <http://localhost:3000>. Every VNF exports its own metrics to Prometheus (`:9100`, over CORE's control network), and a single dashboard shows them by QoS aspect: VNF status and bottleneck use, VoIP latency, jitter and loss (while `tests/latency.py` is running), throughput and packets per class after the chain, firewall allowed/dropped packets and new flows, classifier marking, flows per class and ML live accuracy, and the policer's per-class rate, drops and queue backlog.
+Grafana is at <http://localhost:3000>. Every VNF exports its own metrics to Prometheus (`:9100`, over CORE's control network), and the dashboard has one section for each VNF, in the order of the chain, followed by the VoIP quality (latency, jitter and loss) and the video quality (loss and jitter). The quality sections only have data while a test is running.
 
 ### Tests and experiments
 
@@ -200,7 +200,6 @@ sudo python3 tests/sweep.py --name policer --scenarios nopol on --video 8M 16M
 sudo python3 tests/sweep.py --name tuning  --scenarios on --runs 3 --bulk-ceil 10mbit 14mbit 19mbit
 
 sudo python3 tests/traffic.py --duration 300 --seed 42 --atk  # random traffic
-sudo python3 tests/latency.py                                 # live VoIP latency, jitter and loss in Grafana
 sudo python3 tests/cls_accuracy.py --name accuracy --duration 300 --seed 42   # rules vs ML accuracy
 ```
 
