@@ -137,15 +137,14 @@ def atk_worker(rng, deadline):
                detail="BLOCKED" if r.returncode != 0 else "PASSED (firewall off?)")
 
 
-def voip_worker(deadline, out, size, interval):
-    mbps = (size + 28) * 8 / interval / 1e6
-    log(f"STARTING voip   {size}B every {interval * 1000:.0f}ms (~{mbps:.2f} Mbit/s), continuous")
+def voip_worker(deadline, out):
+    log("STARTING voip   200 byte packets every 20 ms, continuous")
     open(f"{out}/ping.txt", "w").close()
     while not stop.is_set() and deadline - time.time() > 2:
         # one ping every 20 s, so there's a report now and then
         duration = int(min(20, deadline - time.time()))
         try:
-            r = node("c-voip", "ping", "-i", str(interval), "-s", str(size), "-w", str(duration),
+            r = node("c-voip", "ping", "-i", "0.02", "-s", "172", "-w", str(duration),
                      "-D", SRV_VOIP, timeout=duration + 15)
         except Exception as e:
             record("voip", "", detail=f"FAILED ({type(e).__name__})")
@@ -168,8 +167,6 @@ def main():
     ap.add_argument("--duration", type=int, default=0, help="seconds, 0 = until Ctrl+C")
     ap.add_argument("--seed", type=int)
     ap.add_argument("--atk", action="store_true", help="also send traffic from the attacker")
-    ap.add_argument("--voip-size", type=int, default=172, help="ping payload in bytes")
-    ap.add_argument("--voip-interval", type=float, default=0.02, help="seconds between VoIP packets")
     ap.add_argument("--out")
     a = ap.parse_args()
     if os.geteuid() != 0:
@@ -201,7 +198,7 @@ def main():
         threading.Thread(target=phase_worker, args=(random.Random(seed * 10), deadline)),
         threading.Thread(target=video_worker, args=(random.Random(seed * 10 + 1), deadline)),
         threading.Thread(target=bulk_worker, args=(random.Random(seed * 10 + 2), deadline)),
-        threading.Thread(target=voip_worker, args=(deadline, out, a.voip_size, a.voip_interval)),
+        threading.Thread(target=voip_worker, args=(deadline, out)),
     ]
     if a.atk:
         workers.append(threading.Thread(target=atk_worker, args=(random.Random(seed * 10 + 3), deadline)))

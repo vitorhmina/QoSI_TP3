@@ -128,7 +128,7 @@ def sample_resources(path, stop):
             stop.wait(0.5)
 
 
-def run_load(out, video_rate=VIDEO_BW, bulk_streams=4, voip_interval=VOIP_INTERVAL):
+def run_load(out, video_rate=VIDEO_BW):
     """VoIP and video first, then bulk a few seconds later to fill the link."""
     vnf("mon", "on")  # also clears mon.csv
     time.sleep(3)
@@ -136,13 +136,13 @@ def run_load(out, video_rate=VIDEO_BW, bulk_streams=4, voip_interval=VOIP_INTERV
     sampler = threading.Thread(target=sample_resources, args=(f"{out}/resources.csv", stop), daemon=True)
     sampler.start()
     try:
-        voip = start("c-voip", f"{out}/ping.txt", "ping", "-s", VOIP_SIZE, "-i", voip_interval,
+        voip = start("c-voip", f"{out}/ping.txt", "ping", "-s", VOIP_SIZE, "-i", VOIP_INTERVAL,
                      "-w", str(DUR_PING), "-D", "10.0.20.10")
         video = start("c-video", f"{out}/video.json", "iperf3", "-c", "10.0.20.20", "-p", PORT,
                       "-u", "-b", video_rate, "-t", str(DUR_VIDEO), "-J")
         time.sleep(BULK_DELAY)
         bulk = start("c-bulk", f"{out}/bulk.json", "iperf3", "-c", "10.0.20.30", "-p", PORT,
-                     "-t", str(DUR_BULK), "-P", str(bulk_streams), "-J")
+                     "-t", str(DUR_BULK), "-P", "4", "-J")
         for p in (voip, video, bulk):
             p.wait()
     finally:
