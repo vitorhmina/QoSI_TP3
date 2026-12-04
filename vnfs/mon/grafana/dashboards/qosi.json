@@ -255,13 +255,215 @@
    }
   },
   {
+   "id": 24,
+   "type": "row",
+   "title": "VoIP quality",
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 5,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "id": 25,
+   "type": "timeseries",
+   "title": "VoIP latency",
+   "description": "Time for a VoIP packet to go and come back. Needs tests/latency.py running.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 6,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ms",
+     "custom": {
+      "lineInterpolation": "smooth",
+      "lineWidth": 2,
+      "showPoints": "never",
+      "fillOpacity": 10,
+      "gradientMode": "opacity",
+      "spanNulls": false,
+      "stacking": {
+       "mode": "none"
+      }
+     },
+     "min": 0,
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "green"
+     }
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "qosi_voip_latency_ms",
+     "legendFormat": "latency"
+    }
+   ],
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "calcs": [
+      "mean",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "id": 26,
+   "type": "timeseries",
+   "title": "VoIP jitter",
+   "description": "How much the latency changes from packet to packet. Needs tests/latency.py running.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 6,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ms",
+     "custom": {
+      "lineInterpolation": "smooth",
+      "lineWidth": 2,
+      "showPoints": "never",
+      "fillOpacity": 10,
+      "gradientMode": "opacity",
+      "spanNulls": false,
+      "stacking": {
+       "mode": "none"
+      }
+     },
+     "min": 0,
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "green"
+     }
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "qosi_voip_jitter_ms",
+     "legendFormat": "jitter"
+    }
+   ],
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "calcs": [
+      "mean",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "id": 27,
+   "type": "timeseries",
+   "title": "VoIP loss",
+   "description": "Packets with no reply in the last 10 seconds. Needs tests/latency.py running.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 14,
+    "w": 24,
+    "h": 6
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percent",
+     "custom": {
+      "lineInterpolation": "smooth",
+      "lineWidth": 2,
+      "showPoints": "never",
+      "fillOpacity": 10,
+      "gradientMode": "opacity",
+      "spanNulls": false,
+      "stacking": {
+       "mode": "none"
+      }
+     },
+     "min": 0,
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "green"
+     }
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "expr": "qosi_voip_loss_percent",
+     "legendFormat": "loss"
+    }
+   ],
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "calcs": [
+      "mean",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
    "id": 7,
    "type": "row",
    "title": "Monitoring (vnf-mon): what reaches the servers, per class",
    "collapsed": false,
    "gridPos": {
     "x": 0,
-    "y": 5,
+    "y": 20,
     "w": 24,
     "h": 1
    },
@@ -278,7 +480,7 @@
    },
    "gridPos": {
     "x": 0,
-    "y": 6,
+    "y": 21,
     "w": 18,
     "h": 10
    },
@@ -382,7 +584,7 @@
    },
    "gridPos": {
     "x": 18,
-    "y": 6,
+    "y": 21,
     "w": 6,
     "h": 10
    },
@@ -468,7 +670,7 @@
    },
    "gridPos": {
     "x": 0,
-    "y": 16,
+    "y": 31,
     "w": 12,
     "h": 9
    },
@@ -572,7 +774,7 @@
    },
    "gridPos": {
     "x": 12,
-    "y": 16,
+    "y": 31,
     "w": 12,
     "h": 9
    },
@@ -674,7 +876,7 @@
    "collapsed": false,
    "gridPos": {
     "x": 0,
-    "y": 25,
+    "y": 40,
     "w": 24,
     "h": 1
    },
@@ -691,7 +893,7 @@
    },
    "gridPos": {
     "x": 0,
-    "y": 26,
+    "y": 41,
     "w": 16,
     "h": 9
    },
@@ -780,7 +982,7 @@
    },
    "gridPos": {
     "x": 16,
-    "y": 26,
+    "y": 41,
     "w": 8,
     "h": 9
    },
@@ -816,7 +1018,7 @@
    "collapsed": false,
    "gridPos": {
     "x": 0,
-    "y": 35,
+    "y": 50,
     "w": 24,
     "h": 1
    },
@@ -833,7 +1035,7 @@
    },
    "gridPos": {
     "x": 0,
-    "y": 36,
+    "y": 51,
     "w": 16,
     "h": 9
    },
@@ -952,7 +1154,7 @@
    },
    "gridPos": {
     "x": 16,
-    "y": 36,
+    "y": 51,
     "w": 8,
     "h": 4
    },
@@ -1009,7 +1211,7 @@
    },
    "gridPos": {
     "x": 16,
-    "y": 40,
+    "y": 55,
     "w": 8,
     "h": 5
    },
@@ -1091,7 +1293,7 @@
    "collapsed": false,
    "gridPos": {
     "x": 0,
-    "y": 45,
+    "y": 60,
     "w": 24,
     "h": 1
    },
@@ -1108,7 +1310,7 @@
    },
    "gridPos": {
     "x": 0,
-    "y": 46,
+    "y": 61,
     "w": 12,
     "h": 9
    },
@@ -1212,7 +1414,7 @@
    },
    "gridPos": {
     "x": 12,
-    "y": 46,
+    "y": 61,
     "w": 12,
     "h": 9
    },
@@ -1316,7 +1518,7 @@
    },
    "gridPos": {
     "x": 0,
-    "y": 55,
+    "y": 70,
     "w": 16,
     "h": 9
    },
@@ -1420,7 +1622,7 @@
    },
    "gridPos": {
     "x": 16,
-    "y": 55,
+    "y": 70,
     "w": 8,
     "h": 9
    },
