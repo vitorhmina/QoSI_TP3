@@ -6,7 +6,7 @@ Every option takes several values and all combinations are tested. Examples:
   sudo python3 tests/sweep.py --name loss --loss 0% 1% 3% 5%
   sudo python3 tests/sweep.py --name wan --delay 0ms 40ms --jitter 0ms 15ms --scenarios off on
   sudo python3 tests/sweep.py --name policer --scenarios nopol on --video 8M 16M
-  sudo python3 tests/sweep.py --name tune --scenarios on --bulk-ceil 10mbit 14mbit 19mbit
+  sudo python3 tests/sweep.py --name tuning --scenarios on --bulk-ceil 10mbit 14mbit 19mbit
   sudo python3 tests/sweep.py --name cls --scenarios on --cls-mode rules ml
 
 Delay is added in both directions, so 40ms means about 80ms more RTT.

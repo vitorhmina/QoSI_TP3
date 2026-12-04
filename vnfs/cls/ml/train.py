@@ -36,7 +36,8 @@ def load_csv(path):
     rows = []
     with open(path, newline="") as f:
         for r in csv.DictReader(f):
-            if r.get("label") in CLASSES:
+            # the ml flows come from the accuracy tests, so we can't train with them
+            if r.get("label") in CLASSES and r.get("mode") != "ml":
                 rows.append((r["label"], os.path.basename(path), [float(r[k]) for k in FEATURES]))
     return rows
 
