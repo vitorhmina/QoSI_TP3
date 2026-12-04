@@ -196,7 +196,6 @@ sudo python3 tests/run_tests.py --name final --runs 3        # bypass / off / no
 sudo python3 tests/sweep.py --name load    --scenarios off on --runs 3 --video 4M 8M 12M 16M   # latency vs load
 sudo python3 tests/sweep.py --name loss    --scenarios off on --runs 3 --loss 0% 1% 3%
 sudo python3 tests/sweep.py --name delay   --scenarios off on --runs 3 --delay 0ms 20ms 40ms
-sudo python3 tests/sweep.py --name policer --scenarios nopol on --video 8M 16M
 sudo python3 tests/sweep.py --name tuning  --scenarios on --runs 3 --bulk-ceil 10mbit 14mbit 19mbit
 
 sudo python3 tests/traffic.py --duration 300 --seed 42 --atk  # random traffic

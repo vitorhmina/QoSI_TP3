@@ -3,11 +3,9 @@
 
 Every option takes several values and all combinations are tested. Examples:
   sudo python3 tests/sweep.py --name load --video 4M 8M 12M 16M
-  sudo python3 tests/sweep.py --name loss --loss 0% 1% 3% 5%
-  sudo python3 tests/sweep.py --name wan --delay 0ms 40ms --jitter 0ms 15ms --scenarios off on
-  sudo python3 tests/sweep.py --name policer --scenarios nopol on --video 8M 16M
+  sudo python3 tests/sweep.py --name loss --loss 0% 1% 3%
+  sudo python3 tests/sweep.py --name delay --delay 0ms 20ms 40ms
   sudo python3 tests/sweep.py --name tuning --scenarios on --bulk-ceil 10mbit 14mbit 19mbit
-  sudo python3 tests/sweep.py --name cls --scenarios on --cls-mode rules ml
 
 Delay is added in both directions, so 40ms means about 80ms more RTT.
 """
@@ -24,18 +22,16 @@ import run_tests as rt
 import qosi
 
 EDGE = ["c-voip", "c-video", "c-bulk", "atk", "srv-voip", "srv-video", "srv-bulk"]
-COND = ["delay", "netem_jitter", "loss", "video", "bulk_streams", "bulk_ceil", "cls_mode", "voip_interval"]
+COND = ["delay", "loss", "video", "bulk_ceil"]
 
 
-def netem(delay, jitter, loss):
+def netem(delay, loss):
     for n in EDGE:
         rt.run(n, "tc", "qdisc", "del", "dev", "eth0", "root")
 
     spec = []
-    if delay != "0ms" or jitter != "0ms":
+    if delay != "0ms":
         spec += ["delay", delay]
-        if jitter != "0ms":
-            spec.append(jitter)
     if loss != "0%":
         spec += ["loss", loss]
     if not spec:
@@ -50,9 +46,6 @@ def set_vnfs(active, c):
     for v in rt.VNFS:
         if v not in active:
             rt.vnf(v, "off")
-        elif v == "cls":
-            subprocess.run(["docker", "exec", "vnf-cls", "python3", "/app/vnf.py", "on", c["cls_mode"]],
-                           capture_output=True)
         elif v == "pol" and c["bulk_ceil"] != "default":
             subprocess.run(["docker", "exec", "-e", f"BULK_CEIL={c['bulk_ceil']}", "vnf-pol",
                             "python3", "/app/vnf.py", "on"], capture_output=True)
@@ -66,7 +59,7 @@ def one_run(scn, out, c):
     qosi.set_mode(path)
     set_vnfs(active, c)
     time.sleep(2)
-    rt.run_load(out, c["video"], c["bulk_streams"], c["voip_interval"])
+    rt.run_load(out, c["video"])
     return rt.summarize(out)[0]
 
 
@@ -107,10 +100,10 @@ def save(rows, scenarios, base):
     print(f"\nSaved {base}/sweep.csv")
 
     varied = [k for k in COND if len({r[k] for r in rows}) > 1]
-    if len(varied) == 1 and varied[0] not in ("cls_mode", "voip_interval"):
+    if len(varied) == 1:
         plot(rows, varied[0], scenarios, f"{base}/sweep_{varied[0]}.png")
     else:
-        print("No graph: it needs exactly one option with several (numeric) values. Use sweep.csv instead.")
+        print("No graph: it needs exactly one option with several values. Use sweep.csv instead.")
 
 
 def main():
@@ -119,24 +112,14 @@ def main():
     ap.add_argument("--scenarios", nargs="+", default=["bypass", "off", "on"], choices=list(rt.SCENARIOS))
     ap.add_argument("--runs", type=int, default=1)
     ap.add_argument("--delay", nargs="+", default=["0ms"])
-    ap.add_argument("--jitter", nargs="+", default=["0ms"])
     ap.add_argument("--loss", nargs="+", default=["0%"])
     ap.add_argument("--video", nargs="+", default=[rt.VIDEO_BW], help="video rate")
-    ap.add_argument("--bulk-streams", nargs="+", type=int, default=[4])
     ap.add_argument("--bulk-ceil", nargs="+", default=["default"], help="limit for bulk, 5mbit or more")
-    ap.add_argument("--cls-mode", nargs="+", default=["rules"], choices=["rules", "ml", "collect"])
-    ap.add_argument("--voip-interval", nargs="+", default=[rt.VOIP_INTERVAL], help="seconds between packets")
-    ap.add_argument("--duration", type=int, default=0, help="seconds of video (default 30)")
     a = ap.parse_args()
     if os.geteuid() != 0:
         sys.exit("Run with sudo.")
-    if a.duration:
-        rt.DUR_VIDEO = a.duration
-        rt.DUR_PING = a.duration + 5
-        rt.DUR_BULK = max(5, a.duration - 10)
 
-    combos = list(itertools.product(a.delay, a.jitter, a.loss, a.video, a.bulk_streams,
-                                    a.bulk_ceil, a.cls_mode, a.voip_interval))
+    combos = list(itertools.product(a.delay, a.loss, a.video, a.bulk_ceil))
     minutes = len(combos) * len(a.scenarios) * a.runs * 50 / 60
     print(f"{len(combos)} condition(s) x {len(a.scenarios)} scenario(s) x {a.runs} run(s), about {minutes:.0f} min")
 
@@ -150,7 +133,7 @@ def main():
             c = dict(zip(COND, values))
             label = "_".join(f"{k}{v}" for k, v in c.items()).replace("%", "p")
             print(f"\n######## [{i}/{len(combos)}] {c}")
-            netem(c["delay"], c["netem_jitter"], c["loss"])
+            netem(c["delay"], c["loss"])
             for scn in a.scenarios:
                 runs = []
                 for k in range(1, a.runs + 1):
@@ -161,7 +144,7 @@ def main():
                     row[m], row[f"{m}_std"] = rt.mean_std([r[m] for r in runs])
                 rows.append(row)
     finally:
-        netem("0ms", "0ms", "0%")
+        netem("0ms", "0%")
         rt.clean_up(servers)
 
     if rows:
