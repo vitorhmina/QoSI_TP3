@@ -72,10 +72,10 @@ We kept the tree: it's almost as accurate, much faster, and it can be printed as
 
 | Mode | Flows | Accuracy | VoIP F1 | Video F1 | Bulk F1 | VoIP RTT avg |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Rules | 86 | 100 % | 1.00 | 1.00 | 1.00 | 21.5–22.2 ms |
-| ML | 86 | 100 % | 1.00 | 1.00 | 1.00 | 21.4–22.0 ms |
+| Rules | 88 | 100 % | 1.00 | 1.00 | 1.00 | 21.3–22.0 ms |
+| ML | 87 | 100 % | 1.00 | 1.00 | 1.00 | 21.4–22.1 ms |
 
-Both get everything right, but this is an easy test: in our lab each application uses a different protocol, and the model also sees the protocol. It shows that the ML mode works on live traffic, not that it's better than the rules. VoIP latency was about the same in both modes. In this run VoIP was a ping with 1028-byte packets every 10 ms, and the model was trained only with synthetic flows. The data is in `results/accuracy/`.
+Both get everything right, but this is an easy test: in our lab each application uses a different protocol, and the model also sees the protocol. It shows that the ML mode works on live traffic, including the real RTP call, not that it's better than the rules. VoIP latency and loss (0 %) were the same in both modes. The data is in `results/accuracy/`.
 
 ### Retraining with lab traffic
 
@@ -109,40 +109,77 @@ sudo docker compose build cls
 
 ## Results
 
-These results are from before we changed the guaranteed rates (video and bulk had 9 Mbit/s each).
-
-Measured with `tests/run_tests.py --runs 3`: VoIP simulated with ping (200-byte packets every 20 ms, like a G.711 call) for 35 s, an 8 Mbit/s UDP video stream for 30 s, and 4 TCP bulk transfers starting at 5 s, which saturates the 20 Mbit/s link. The same load goes through four setups: `bypass` (direct link, no VNFs), `off` (chain with the VNFs off), `nopol` (firewall and classifier on, policer off) and `on` (everything on). Values are mean ± standard deviation over 3 runs.
+Measured with the current rates (video 13 Mbit/s and bulk 5 Mbit/s guaranteed) on an Ubuntu 22.04 VM. VoIP is a real RTP call (`tests/rtp.py`, 200-byte packets every 20 ms like G.711) for 35 s, with an 8 Mbit/s UDP video stream for 30 s and 4 TCP bulk transfers from t = 5 s, which saturates the 20 Mbit/s link. The same load goes through four setups: `bypass` (direct link, no VNFs), `off` (chain with the VNFs off), `nopol` (firewall and classifier on, policer off) and `on` (everything on). Values are mean ± standard deviation over 3 runs (`tests/run_tests.py --name final --runs 3`).
 
 | Metric | bypass | off | nopol | on |
 | --- | ---: | ---: | ---: | ---: |
 | Attacker blocked | no | no | yes | yes |
-| VoIP RTT avg (ms) | 272.6 ± 6.5 | 271.7 ± 12.2 | 274.3 ± 6.6 | **21.2 ± 0.1** |
-| VoIP RTT p95 (ms) | 594.0 ± 4.0 | 595.3 ± 8.1 | 598.7 ± 2.1 | **22.1 ± 0.1** |
-| VoIP jitter (ms) | 4.29 ± 0.46 | 4.82 ± 0.57 | 4.47 ± 0.07 | **0.46 ± 0.03** |
-| VoIP loss (%) | 0.11 ± 0.07 | 0.11 ± 0.10 | 0.13 ± 0.07 | 0.06 ± 0.00 |
+| VoIP RTT avg (ms) | 279.6 ± 9.6 | 286.6 ± 2.9 | 281.6 ± 1.2 | **21.9 ± 0.1** |
+| VoIP RTT p95 (ms) | 593.2 ± 1.6 | 592.5 ± 1.8 | 593.7 ± 1.7 | **23.1 ± 0.2** |
+| VoIP jitter (ms) | 4.17 ± 0.36 | 4.28 ± 0.30 | 4.00 ± 0.23 | **0.61 ± 0.05** |
+| VoIP loss (%) | 0.13 ± 0.09 | 0.17 ± 0.06 | 0.19 ± 0.09 | **0.00** |
 | Video throughput (Mbit/s) | 8.00 | 8.00 | 8.00 | 8.00 |
-| Video loss (%) | 0.10 ± 0.06 | 0.11 ± 0.05 | 0.14 ± 0.04 | **0.00** |
-| Bulk throughput (Mbit/s) | 10.1 ± 1.0 | 10.7 ± 0.7 | 10.2 ± 1.4 | 9.2 ± 1.4 |
-| VNF CPU (% of one core) | 0.3 | 7.2 ± 0.6 | 9.4 ± 0.9 | 12.8 ± 0.7 |
-| VNF memory (MB) | 41 | 41 | 126 | 138 |
+| Video loss (%) | 0.17 ± 0.02 | 0.17 ± 0.01 | 0.17 ± 0.02 | **0.00** |
+| Bulk throughput (Mbit/s) | 9.5 ± 1.6 | 9.1 ± 0.7 | 10.4 ± 0.2 | 9.3 ± 1.1 |
+| VNF CPU (% of one core) | 0.4 | 5.9 ± 0.2 | 7.9 ± 0.5 | 10.8 ± 0.2 |
+| VNF memory (MB) | 18 | 18 | 102 | 114 |
 
 ![VoIP latency under load](docs/results/voip_latency.png)
 
-As soon as the bulk transfers start (t = 5 s), VoIP waits behind them in one shared queue and its RTT climbs to ~600 ms, in every setup except `on`, where it stays at ~21 ms. `nopol` is as bad as no VNFs at all: the classifier marks VoIP as EF correctly, but nothing on the path acts on the marking. Classification only pays off together with the scheduler. Bulk throughput was a bit lower with everything on (9.2 Mbit/s against 10.1 to 10.7), but it changes so much between runs that we can't say it's because of the VNFs. With no other traffic, going through the chain adds about 0.1 to 0.2 ms.
+As soon as the bulk transfers start (t = 5 s), VoIP waits behind them in one shared queue and its RTT climbs to ~600 ms, in every setup except `on`, where it stays at ~22 ms with no loss. `nopol` is as bad as no VNFs at all: the classifier marks VoIP as EF correctly, but nothing on the path acts on the marking. Classification only pays off together with the scheduler. Going through the chain with the VNFs off costs no measurable latency (`off` against `bypass`), and bulk throughput changes more between runs than between setups.
 
 ![Comparison](docs/results/comparison.png)
 
 ![VNF CPU use](docs/results/resources.png)
 
-The monitor is the most expensive VNF (7–10 % of a core): it counts every packet in Python, while the firewall, classifier and policer do their per-packet work in the kernel (iptables, `tc`) and use about 1 % each. It is on in every setup because it is the measuring point. `docker stats` only counts each container's own processes, not packet forwarding in the kernel. The extra memory with `nopol`/`on` is mostly the classifier's Python libraries (Scapy, scikit-learn).
+The monitor is the most expensive VNF (about 6 % of a core): it counts every packet in Python, while the firewall, classifier and policer do their per-packet work in the kernel (iptables, `tc`) and use 1–2 % each. It is on in every setup because it is the measuring point. `docker stats` only counts each container's own processes, not packet forwarding in the kernel. The extra memory with `nopol`/`on` is mostly the classifier's Python libraries (Scapy, scikit-learn).
 
-With 16 Mbit/s of video (more than its share) VoIP is still protected, but video takes the losses (earlier single run, VoIP every 0.2 s; `tests/sweep.py --name load --video 8M 16M` repeats it):
+### Load, loss and delay
 
-| 16 Mbit/s video | VNFs off | VNFs on |
-| --- | ---: | ---: |
-| VoIP RTT avg | 362 ms | 21.2 ms |
-| Video loss | 0.3 % | 25.4 % |
-| Bulk throughput | 3.6 Mbit/s | 8.3 Mbit/s |
+Same load, changing one condition at a time, with the VNFs `off` and `on` (3 runs each, `tests/sweep.py`). Loss and delay are added with `netem` on every client and server, so a round trip goes through them twice.
+
+| Video rate | VoIP RTT off | VoIP RTT on | Video loss off | Video loss on | Bulk off | Bulk on |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 Mbit/s | 256 ms | 21.6 ms | 0.15 % | 0 % | 11.8 Mbit/s | 13.7 Mbit/s |
+| 8 Mbit/s | 279 ms | 21.8 ms | 0.18 % | 0 % | 9.3 Mbit/s | 9.9 Mbit/s |
+| 12 Mbit/s | 304 ms | 22.0 ms | 0.21 % | 0 % | 6.4 Mbit/s | 6.1 Mbit/s |
+| 16 Mbit/s | 365 ms | 21.9 ms | 0.28 % | 9.9 % | 3.3 Mbit/s | 4.1 Mbit/s |
+
+![Latency against load](results/load/sweep_video.png)
+
+Without the VNFs VoIP gets worse as the load grows; with them it stays at ~22 ms. Video has no loss as long as it fits in its 13 Mbit/s; at 16 Mbit/s it asks for more than its share and takes the loss itself, while bulk keeps its guaranteed part.
+
+| Network loss | VoIP RTT off | VoIP RTT on | VoIP loss off / on | Video loss off / on |
+| --- | ---: | ---: | ---: | ---: |
+| 0 % | 286 ms | 21.8 ms | 0.27 / 0 % | 0.16 / 0 % |
+| 1 % | 40 ms | 21.6 ms | 1.9 / 1.9 % | 0.9 / 1.0 % |
+| 3 % | 24 ms | 21.7 ms | 5.9 / 6.3 % | 3.0 / 3.1 % |
+
+![Network loss](results/loss/sweep_loss.png)
+
+The VNFs can't prevent loss that happens outside the chain: VoIP loses about twice the network loss (request and reply) with or without them. Without the VNFs the latency drops with loss only because TCP backs off and the shared queue no longer fills; with them VoIP stays at ~22 ms and its jitter at ~0.6 ms.
+
+| Extra delay (each end) | VoIP RTT off | VoIP RTT on | VoIP jitter off / on |
+| --- | ---: | ---: | ---: |
+| 0 ms | 265 ms | 21.8 ms | 4.4 / 0.6 ms |
+| 20 ms | 294 ms | 62.2 ms | 5.1 / 0.7 ms |
+| 40 ms | 329 ms | 102.1 ms | 5.9 / 0.7 ms |
+
+![Network delay](results/delay/sweep_delay.png)
+
+With the VNFs on, VoIP latency grows by exactly the delay added (twice per round trip) but has no queueing on top of it, so even with 40 ms at each end it stays under the 150 ms recommended for voice (ITU-T G.114). Without them the queue adds about 240 ms in every case.
+
+### Tuning
+
+| Bulk ceiling | VoIP RTT | VoIP jitter | Video loss | Bulk |
+| --- | ---: | ---: | ---: | ---: |
+| 10 Mbit/s | 21.7 ms | 0.54 ms | 0 % | 9.4 Mbit/s |
+| 14 Mbit/s | 22.0 ms | 0.64 ms | 0 % | 9.9 Mbit/s |
+| 19 Mbit/s | 21.9 ms | 0.63 ms | 0 % | 9.9 Mbit/s |
+
+![Bulk ceiling](results/tuning/sweep_bulk_ceil.png)
+
+Lowering the bulk ceiling doesn't help VoIP, which the priorities already protect, and at 10 Mbit/s it only takes throughput away from bulk. So the ceiling stays at 19 Mbit/s, and bulk can use whatever the other classes leave free.
 
 ## How to run
 
