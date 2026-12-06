@@ -5,6 +5,14 @@ The load changes between calm, normal, busy and storm. Use --seed to repeat the 
 
 Usage: sudo python3 tests/traffic.py [--duration SECONDS] [--seed N] [--atk]
 Without --duration it runs until Ctrl+C.
+
+One thread per kind of traffic, all at the same time:
+  phase_worker  picks a new phase every 15-45 s
+  video_worker  iperf3 UDP streams (rate and length depend on the phase)
+  bulk_worker   iperf3 TCP transfers (number of streams depends on the phase)
+  voip_worker   a continuous RTP call (rtp.py), with a report every 20 s
+  atk_worker    (--atk) pings from the attacker, which the firewall should block
+Used to watch the system in Grafana and by tests/cls_accuracy.py.
 """
 import argparse
 import csv
@@ -25,7 +33,7 @@ RTP = os.path.join(ROOT, "tests", "rtp.py")
 PORT = "5301"
 SRV_VOIP, SRV_VIDEO, SRV_BULK = "10.0.20.10", "10.0.20.20", "10.0.20.30"
 
-# weight: how often the phase is picked
+# weight: how often the phase is picked (normal 4x more often than storm)
 # gap: seconds between streams, video: Mbit/s, streams/cap: number of TCP streams and their limit
 PHASES = {
     "calm": {"weight": 2, "gap": (6, 20), "video": [1, 2, 4], "video_time": (5, 12),
@@ -47,23 +55,27 @@ stop = threading.Event()
 
 
 def node(name, *cmd, timeout=None):
+    """Runs a command inside a CORE node (vcmd) and waits for it."""
     # start_new_session so Ctrl+C doesn't kill the streams that are still running
     return subprocess.run(["vcmd", "-c", f"{session}/{name}", "--", *cmd], capture_output=True,
                           text=True, timeout=timeout, start_new_session=True)
 
 
 def log(msg):
+    """Prints a line with the seconds since the start, e.g. "[ 12.3s] STARTING video ..."."""
     with lock:
         print(f"[{time.time() - start_time:6.1f}s] {msg}", flush=True)
 
 
 def add_event(kind, params, mbps="", detail=""):
+    """Keeps an event for events.csv."""
     with lock:
         events.append({"t": round(time.time() - start_time, 1), "class": kind, "params": params,
                        "mbps": mbps, "detail": detail})
 
 
 def record(kind, params, mbps="", detail="", verb="ENDED"):
+    """Keeps an event and prints it."""
     add_event(kind, params, mbps, detail)
     speed = f"{mbps} Mbit/s " if mbps != "" else ""
     log(f"{verb:8} {kind:5} {speed}{detail}".rstrip())
@@ -77,6 +89,7 @@ def wait_gap(rng, deadline):
 
 
 def phase_worker(rng, deadline):
+    """Thread: picks a phase at random (by weight) every 15-45 s."""
     global phase
     names = list(PHASES)
     weights = [PHASES[n]["weight"] for n in names]
@@ -89,6 +102,7 @@ def phase_worker(rng, deadline):
 
 
 def video_worker(rng, deadline):
+    """Thread: wait, then an iperf3 UDP stream with a rate and length from the phase, again and again."""
     while wait_gap(rng, deadline):
         p = PHASES[phase]
         duration = int(min(rng.randint(*p["video_time"]), deadline - time.time()))
@@ -98,6 +112,7 @@ def video_worker(rng, deadline):
         try:
             r = node("c-video", "iperf3", "-c", SRV_VIDEO, "-p", PORT, "-u", "-b", f"{rate}M",
                      "-t", str(duration), "-J", timeout=duration + 20)
+            # -J makes iperf3 answer in JSON, easy to read
             s = json.loads(r.stdout)["end"]["sum"]
             record("video", params, round(s["bits_per_second"] / 1e6, 2),
                    f"loss {s['lost_percent']:.2f}% jitter {s['jitter_ms']:.2f}ms")
@@ -106,6 +121,7 @@ def video_worker(rng, deadline):
 
 
 def bulk_worker(rng, deadline):
+    """Thread: wait, then iperf3 TCP with a number of streams (-P) and maybe a limit (-b) from the phase."""
     while wait_gap(rng, deadline):
         p = PHASES[phase]
         duration = int(min(rng.randint(*p["bulk_time"]), deadline - time.time()))
@@ -126,6 +142,7 @@ def bulk_worker(rng, deadline):
 
 
 def atk_worker(rng, deadline):
+    """Thread (--atk): every 6-25 s the attacker pings a server; ping fails = blocked by the firewall."""
     while True:
         stop.wait(min(rng.uniform(6, 25), max(0, deadline - time.time())))
         if stop.is_set() or deadline - time.time() < 3:
@@ -139,6 +156,7 @@ def atk_worker(rng, deadline):
 
 
 def voip_worker(deadline, out):
+    """Thread: RTP calls of 20 s one after the other (a packet every 20 ms), saved in ping.txt."""
     log("STARTING voip   RTP call, 200 byte packets every 20 ms, continuous")
     open(f"{out}/ping.txt", "w").close()
     while not stop.is_set() and deadline - time.time() > 2:
@@ -174,11 +192,13 @@ def main():
         sys.exit("Run with sudo.")
 
     session = qosi.find_session()
+    # the same seed always gives the same traffic (used to compare rules and ml mode)
     seed = a.seed if a.seed is not None else random.randrange(1, 10**6)
     out = a.out or f"{ROOT}/results/traffic_{time.strftime('%Y%m%d_%H%M%S')}_seed{seed}"
     os.makedirs(out, exist_ok=True)
     deadline = time.time() + a.duration if a.duration else float("inf")
 
+    # start the servers: rtp.py on srv-voip, iperf3 on srv-video and srv-bulk
     for n in ("srv-video", "srv-bulk"):
         node(n, "pkill", "iperf3")
     servers = [subprocess.Popen(["vcmd", "-c", f"{session}/srv-voip", "--", "python3", RTP, "server"],
@@ -189,7 +209,7 @@ def main():
                                         stdout=open(log_file, "w"), stderr=subprocess.DEVNULL,
                                         start_new_session=True))
     time.sleep(1)
-    latency.start()
+    latency.start()  # live values for Grafana
 
     start_time = time.time()
     print(f"Random traffic: {f'{a.duration}s' if a.duration else 'until Ctrl+C'}, seed {seed}")
@@ -213,7 +233,7 @@ def main():
             time.sleep(0.5)
     except KeyboardInterrupt:
         log("stopping: waiting for running streams to finish (Ctrl+C again to force)")
-    stop.set()
+    stop.set()  # tell every thread to stop after its current stream
 
     try:
         for w in workers:
