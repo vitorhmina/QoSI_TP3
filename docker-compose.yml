@@ -2,17 +2,21 @@ name: qosi
 
 # The VNFs are only built here, CORE is the one that runs them.
 # That's why they just run "true" and exit.
+#   docker compose build   -> builds the 5 images (base + 4 VNFs)
+#   docker compose up -d   -> starts Prometheus and Grafana (the VNF services exit right away)
 # If the build says "network bridge not found", restart Docker.
 
 services:
   base:
-    image: qosi-base
+    image: qosi-base        # name of the image that is built
     build:
-      context: ./vnfs/base
-    entrypoint: ["true"]
+      context: ./vnfs/base  # folder with the Dockerfile
+    entrypoint: ["true"]    # do nothing and exit
     restart: "no"
-    network_mode: none
+    network_mode: none      # no network: CORE gives them their interfaces
 
+  # each VNF reuses the settings of base (extends) and is built from its own folder.
+  # additional_contexts: the "FROM qosi-base" in its Dockerfile uses the base image built above
   fw:
     extends: base
     image: qosi-fw
@@ -45,21 +49,24 @@ services:
       additional_contexts:
         qosi-base: "service:base"
 
+  # Prometheus and Grafana: official images, normal containers (not in CORE)
   prometheus:
     image: prom/prometheus
-    network_mode: host
-    volumes:
+    network_mode: host      # uses the VM's network, to reach the CORE control network 172.16.0.x
+    volumes:                # gives the container our config file (ro = read only)
       - ./vnfs/mon/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-    restart: unless-stopped
+    restart: unless-stopped # starts again by itself, e.g. after the VM restarts
 
   grafana:
     image: grafana/grafana
     network_mode: host
     depends_on: [prometheus]
     environment:
+      # open http://localhost:3000 with no login
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
     volumes:
+      # Prometheus as data source and our dashboard (qosi.json), set up automatically
       - ./vnfs/mon/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./vnfs/mon/grafana/dashboards:/var/lib/grafana/dashboards:ro
     restart: unless-stopped

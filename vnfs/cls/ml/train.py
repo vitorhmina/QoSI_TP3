@@ -3,6 +3,19 @@
 
 It always compares a decision tree with a random forest, and saves the one chosen with --model.
 The data is synthetic flows plus the flows we recorded in the lab (data/*.csv).
+
+It runs when the qosi-cls image is built (vnfs/cls/Dockerfile), so every classifier
+container starts with a model, and again with "vnf.py train" to retrain with lab traffic.
+
+Steps:
+  1. load the data (1000 synthetic flows per class + lab flows) and shuffle it
+  2. split it: 75 % to train, 25 % kept apart to test (holdout)
+  3. train and evaluate a decision tree and a random forest (holdout accuracy, macro F1,
+     5-fold cross-validation, time to classify one flow)
+  4. train the chosen model (the tree by default) again with ALL the data and save it
+
+Results: tree 99.7 % holdout, ~0.14 ms per flow; forest 99.9 %, ~10 ms per flow.
+We kept the tree: almost as accurate, much faster, and it can be printed as rules.
 """
 import argparse
 import csv
@@ -26,13 +39,18 @@ CLASSES = ["voip", "video", "bulk"]
 
 
 def new_model(kind, seed, depth):
+    """Creates an untrained model.
+    max_depth: at most this many questions in a row; min_samples_leaf: each final answer
+    needs at least this many training flows. Both stop the model from memorising the data."""
     if kind == "tree":
         return DecisionTreeClassifier(max_depth=depth, min_samples_leaf=5, random_state=seed)
+    # forest: 100 trees that vote
     return RandomForestClassifier(n_estimators=100, max_depth=depth + 4, min_samples_leaf=2,
                                   random_state=seed)
 
 
 def load_csv(path):
+    """Reads the labelled flows of one csv file (saved by the classifier)."""
     rows = []
     with open(path, newline="") as f:
         for r in csv.DictReader(f):
@@ -43,6 +61,7 @@ def load_csv(path):
 
 
 def load_data(a):
+    """Synthetic flows + lab flows, shuffled. Each row is (class, source, features)."""
     rows = []
     if a.synthetic:
         for label, vec in synth.generate(a.synthetic, a.seed):
@@ -64,6 +83,7 @@ def load_data(a):
 
 
 def evaluate(kind, a, X, y, X_train, y_train, X_test, y_test):
+    """Trains one model on the 75 % and measures it on the 25 % it never saw."""
     model = new_model(kind, a.seed, a.depth).fit(X_train, y_train)
 
     # one flow at a time, like the VNF does
@@ -74,6 +94,8 @@ def evaluate(kind, a, X, y, X_train, y_train, X_test, y_test):
     us = (time.perf_counter() - start) / len(sample) * 1e6
 
     pred = model.predict(X_test)
+    # cross-validation: split all the data in 5 parts, train 5 times, each time testing on
+    # a different part, and take the mean
     folds = StratifiedKFold(n_splits=5, shuffle=True, random_state=a.seed)
     cv = cross_val_score(new_model(kind, a.seed, a.depth), X, y, cv=folds)
     scores = {
@@ -87,6 +109,7 @@ def evaluate(kind, a, X, y, X_train, y_train, X_test, y_test):
 
 
 def print_details(y_test, pred, conf, sources):
+    """Prints precision/recall/F1 per class, the confusion matrix and the accuracy per data source."""
     print(classification_report(y_test, pred, labels=CLASSES, digits=3))
     print("confusion (rows = true, cols = predicted)")
     print("        " + "".join(f"{c:>8}" for c in CLASSES))
@@ -98,6 +121,7 @@ def print_details(y_test, pred, conf, sources):
 
 
 def save(model, path, meta):
+    """Saves the model (model.joblib) and its info (model.meta.json)."""
     # write to a temporary file first, the classifier may be reading the old one
     joblib.dump(model, path + ".tmp")
     os.replace(path + ".tmp", path)
@@ -121,6 +145,7 @@ def main():
     y = [r[0] for r in rows]
     sources = [r[1] for r in rows]
     X = [r[2] for r in rows]
+    # 75 % train / 25 % test; stratify keeps the same share of each class in both parts
     X_train, X_test, y_train, y_test, _, test_sources = train_test_split(
         X, y, sources, test_size=a.test, stratify=y, random_state=a.seed)
 
@@ -144,6 +169,7 @@ def main():
 
     # the final model is trained with everything
     final = new_model(a.model, a.seed, a.depth).fit(X, y)
+    # how much the model uses each feature
     importance = {f: round(float(v), 4) for f, v in zip(FEATURES, final.feature_importances_)}
     best = results[a.model]
     save(final, a.out, {

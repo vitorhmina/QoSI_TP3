@@ -1,7 +1,9 @@
+# Prometheus GOES TO each target and reads its /metrics page (pull model)
 global:
-  scrape_interval: 1s
+  scrape_interval: 1s   # every second
 scrape_configs:
   # CORE control network: the last number is the node id in chain.xml
+  # (a separate network, so the metrics don't go through the chain we are measuring)
   - job_name: qosi
     static_configs:
       - targets: ["172.16.0.16:9100"]
@@ -13,7 +15,7 @@ scrape_configs:
       - targets: ["172.16.0.10:9100"]
         labels: { vnf: mon }
 
-  # tests/latency.py
+  # tests/latency.py, runs on the VM: VoIP and video latency, jitter and loss
   - job_name: latency
     static_configs:
       - targets: ["localhost:9101"]

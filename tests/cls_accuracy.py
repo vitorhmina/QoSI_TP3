@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Compares the rules with the ML model, using the same random traffic for both.
 
+For each mode: turn the classifier on in that mode, run tests/traffic.py with the same seed,
+copy the flows the classifier saved (true class from the server, predicted class) and score them:
+accuracy, precision, recall and F1 per class, and the confusion matrix.
+
 Usage: sudo python3 tests/cls_accuracy.py [--duration 180] [--seed N] [--modes rules ml]
 """
 import argparse
@@ -21,6 +25,7 @@ VNF_MODE = {"rules": "collect", "ml": "ml"}
 
 
 def sh(*cmd, check=True):
+    """Runs a command; with check=True it stops with the error if it fails."""
     r = subprocess.run(cmd, capture_output=True, text=True)
     if check and r.returncode:
         sys.exit(f"failed: {' '.join(cmd)}\n{(r.stderr or r.stdout).strip()}")
@@ -28,6 +33,7 @@ def sh(*cmd, check=True):
 
 
 def check_setup():
+    """Stops early if CORE, the classifier or the chain route are not ready."""
     if os.geteuid() != 0:
         sys.exit("Run with sudo.")
     sessions = sorted(glob.glob("/tmp/pycore.*"), key=os.path.getmtime, reverse=True)
@@ -41,8 +47,10 @@ def check_setup():
 
 
 def run_mode(mode, duration, seed, out):
+    """Runs the random traffic in one mode and returns the labelled flows."""
     os.makedirs(out, exist_ok=True)
     sh("docker", "exec", "vnf-cls", "python3", "/app/vnf.py", "on", VNF_MODE[mode])
+    # start from an empty flows file and an empty conntrack, so old flows don't count
     sh("docker", "exec", "vnf-cls", "rm", "-f", FLOWS)
     sh("docker", "exec", "vnf-cls", "conntrack", "-F", check=False)
     time.sleep(1)
@@ -70,6 +78,7 @@ def metrics(rows):
     for c in CLASSES:
         total = sum(conf[c].values())
         predicted = sum(conf[real][c] for real in CLASSES)
+        # precision: of the flows called c, how many were c; recall: of the real c flows, how many were found
         precision = conf[c][c] / predicted if predicted else 0.0
         recall = conf[c][c] / total if total else 0.0
         f1 = 0.0
@@ -84,6 +93,7 @@ def metrics(rows):
 
 
 def show(mode, m, conf, rows, out):
+    """Prints the scores and the confusion matrix, and saves the wrong decisions in errors.csv."""
     print(f"\n--- {mode}: {m['flows']} flows, accuracy {m['accuracy'] * 100:.1f}%, "
           f"macro F1 {m['macro_f1']:.3f}")
     print("confusion (rows = true, cols = predicted)")
@@ -127,7 +137,7 @@ def main():
         for k, v in m.items():
             row[k] = round(v, 4)
         summary.append(row)
-    sh("docker", "exec", "vnf-cls", "python3", "/app/vnf.py", "on", "rules")
+    sh("docker", "exec", "vnf-cls", "python3", "/app/vnf.py", "on", "rules")  # back to the normal mode
 
     with open(f"{base}/summary.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(summary[0]))
