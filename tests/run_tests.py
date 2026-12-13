@@ -6,6 +6,14 @@
   nopol   firewall and classifier on, policer off
   on      everything on
 
+The same load in every run (run_load):
+  t = 0 s   VoIP: RTP call, 200 bytes every 20 ms, for 35 s
+  t = 0 s   video: iperf3 UDP 8 Mbit/s for 30 s
+  t = 5 s   bulk: 4 iperf3 TCP streams for 20 s, which fill the 20 Mbit/s link
+Before the load, 3 pings from the attacker check if the firewall blocks it.
+Each scenario is repeated --runs times and the results are mean +- standard deviation.
+Results: results/<name>/ (summary.csv, graphs, and the raw files of every run).
+
 Usage: sudo python3 tests/run_tests.py [--name NAME] [--runs N] [--scenarios bypass off nopol on]
 """
 import argparse
@@ -38,7 +46,7 @@ VOIP_INTERVAL = "0.02"
 VNFS = ("fw", "cls", "pol")
 CONTAINERS = ("fw", "cls", "pol", "mon")
 
-# scenario: (path, VNFs that are on)
+# scenario: (path, VNFs that are on); the monitor is always on, it is the measuring point
 SCENARIOS = {
     "bypass": ("bypass", ()),
     "off": ("chain", ()),
@@ -46,6 +54,7 @@ SCENARIOS = {
     "on": ("chain", VNFS),
 }
 
+# the metrics of every run (rtt = VoIP round trip time, p95 = 95 % of the packets took less)
 KEYS = ["rtt_avg", "rtt_p95", "rtt_max", "jitter", "voip_loss",
         "video_mbps", "video_jitter", "video_loss", "bulk_mbps", "bulk_retr",
         "vnf_cpu", "vnf_mem_mb", "fw_cpu", "cls_cpu", "pol_cpu", "mon_cpu"]
@@ -53,22 +62,27 @@ NAN = float("nan")
 
 
 def vcmd(node):
+    """Start of a command that runs inside a CORE node."""
     return ["vcmd", "-c", f"{qosi.SESSION}/{node}", "--"]
 
 
 def run(node, *cmd):
+    """Runs a command in a node and waits for it."""
     return subprocess.run(vcmd(node) + list(cmd), capture_output=True, text=True)
 
 
 def start(node, outfile, *cmd):
+    """Starts a command in a node in the background, its output goes to outfile."""
     return subprocess.Popen(vcmd(node) + list(cmd), stdout=open(outfile, "w"), stderr=subprocess.DEVNULL)
 
 
 def vnf(name, action):
+    """Turns a VNF on or off, e.g. vnf("pol", "off") runs: docker exec vnf-pol python3 /app/vnf.py off"""
     subprocess.run(["docker", "exec", f"vnf-{name}", "python3", "/app/vnf.py", action], capture_output=True)
 
 
 def start_servers():
+    """Starts the 3 servers and latency.py (live values for Grafana)."""
     for n in ("srv-video", "srv-bulk"):
         run(n, "pkill", "iperf3")
     servers = [
@@ -132,6 +146,7 @@ def sample_resources(path, stop):
 
 def run_load(out, video_rate=VIDEO_BW):
     """VoIP and video first, then bulk a few seconds later to fill the link."""
+    # VNF CPU and memory are sampled during the whole load, in another thread
     vnf("mon", "on")  # also clears mon.csv
     time.sleep(3)
     stop = threading.Event()
@@ -151,10 +166,12 @@ def run_load(out, video_rate=VIDEO_BW):
         stop.set()
         sampler.join(timeout=10)
     time.sleep(2)
+    # copy the monitor's per-second counts out of the container
     subprocess.run(["docker", "cp", "vnf-mon:/var/log/mon.csv", f"{out}/mon.csv"], capture_output=True)
 
 
 def run_once(scn, out):
+    """One run of one scenario: path, VNFs on/off, attacker check, then the load."""
     path, active = SCENARIOS[scn]
     os.makedirs(out, exist_ok=True)
     qosi.set_mode(path)
@@ -162,6 +179,7 @@ def run_once(scn, out):
         vnf(v, "on" if v in active else "off")
     time.sleep(2)
 
+    # ping returns an error code when no reply came back = blocked
     r = run("atk", "ping", "-c", "3", "-W", "1", "10.0.20.10")
     result = "blocked" if r.returncode else "passed"
     with open(f"{out}/atk.txt", "w") as f:
@@ -176,6 +194,7 @@ def average(values):
 
 
 def read_ping(path):
+    """Times, RTTs and loss from the rtp.py output (ping.txt)."""
     with open(path) as f:
         text = f.read()
     times, rtts = [], []
@@ -187,6 +206,7 @@ def read_ping(path):
 
 
 def read_resources(path):
+    """Mean CPU and memory per VNF during the load, from resources.csv."""
     cpu = {v: [] for v in CONTAINERS}
     mem = {v: [] for v in CONTAINERS}
     try:
@@ -210,9 +230,10 @@ def summarize(d):
     diffs = [abs(a - b) for a, b in zip(rtts, rtts[1:])]
     s = {
         "rtt_avg": average(rtts),
+        # p95: sort the RTTs and take the one at 95 % of the list
         "rtt_p95": ordered[int(0.95 * len(ordered))] if ordered else NAN,
         "rtt_max": max(rtts, default=NAN),
-        "jitter": average(diffs),
+        "jitter": average(diffs),  # mean difference between consecutive RTTs
         "voip_loss": loss,
         "video_mbps": NAN, "video_jitter": NAN, "video_loss": NAN,
         "bulk_mbps": NAN, "bulk_retr": NAN,
@@ -240,11 +261,13 @@ def summarize(d):
 
 
 def mean_std(values):
+    """Mean and standard deviation of the runs."""
     std = statistics.stdev(values) if len(values) > 1 else 0.0
     return sum(values) / len(values), std
 
 
 def print_table(names, blocked, mean, std, n_runs):
+    """Prints the results table on the screen."""
     print(f"\n(mean ± std over {n_runs} run(s); cpu = % of one core, averaged during the load)")
     print(" " * 16 + "".join(f"{n:>18}" for n in names))
     print(f"{'atk_blocked':16}" + "".join(f"{'yes' if blocked[n] else 'no':>18}" for n in names))
@@ -254,6 +277,7 @@ def print_table(names, blocked, mean, std, n_runs):
 
 
 def write_summary(path, names, blocked, mean, std):
+    """Saves the results table in summary.csv."""
     header = ["metric"]
     atk = ["atk_blocked"]
     for n in names:
@@ -271,6 +295,7 @@ def write_summary(path, names, blocked, mean, std):
 
 
 def plot_latency(plt, res, path):
+    """Graph: VoIP RTT over time, one line per scenario (voip_latency.png)."""
     fig, ax = plt.subplots(figsize=(9, 4))
     for scn, runs in res.items():
         _, times, rtts = runs[0]
@@ -283,6 +308,7 @@ def plot_latency(plt, res, path):
 
 
 def plot_comparison(plt, names, mean, std, n_runs, path):
+    """Graph: bars per scenario for RTT, jitter, bulk, video loss and CPU (comparison.png)."""
     panels = [("rtt_avg", "VoIP RTT avg (ms)"), ("jitter", "VoIP jitter (ms)"),
               ("bulk_mbps", "Bulk (Mbit/s)"), ("video_loss", "Video loss (%)"),
               ("vnf_cpu", "VNF CPU (% of a core)")]
@@ -296,6 +322,7 @@ def plot_comparison(plt, names, mean, std, n_runs, path):
 
 
 def plot_cpu(plt, names, mean, path):
+    """Graph: CPU of each VNF per scenario (resources.png)."""
     fig, ax = plt.subplots(figsize=(8, 4))
     bottom = [0.0] * len(names)
     for v in CONTAINERS:
@@ -310,6 +337,7 @@ def plot_cpu(plt, names, mean, path):
 
 
 def plot_throughput(plt, mon_csv, path):
+    """Graph: Mbit/s per class after the chain, from the monitor (mon_on.png)."""
     with open(mon_csv) as f:
         rows = list(csv.DictReader(f))
     x = [int(r["time"]) - int(rows[0]["time"]) for r in rows]
@@ -323,6 +351,7 @@ def plot_throughput(plt, mon_csv, path):
 
 
 def report(res, base):
+    """Means, table, summary.csv and graphs."""
     names = list(res)
     n_runs = len(res[names[0]])
     mean, std, blocked = {}, {}, {}
@@ -354,8 +383,8 @@ def report(res, base):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--name", default=time.strftime("%Y%m%d_%H%M%S"))
-    ap.add_argument("--runs", type=int, default=1)
+    ap.add_argument("--name", default=time.strftime("%Y%m%d_%H%M%S"))  # folder in results/
+    ap.add_argument("--runs", type=int, default=1)  # repetitions of each scenario
     ap.add_argument("--scenarios", nargs="+", default=list(SCENARIOS), choices=list(SCENARIOS))
     a = ap.parse_args()
     if os.geteuid() != 0:
@@ -367,6 +396,7 @@ def main():
     servers = start_servers()
     res = {}
     try:
+        # run 1 of every scenario, then run 2 of every scenario, ...
         for k in range(1, a.runs + 1):
             for scn in a.scenarios:
                 print(f"\n=== run {k}/{a.runs}, scenario {scn} ===")
@@ -374,7 +404,7 @@ def main():
                 run_once(scn, d)
                 res.setdefault(scn, []).append(summarize(d))
     finally:
-        clean_up(servers)
+        clean_up(servers)  # always, even after Ctrl+C or an error
     if res:
         report(res, base)
     fix_owner()

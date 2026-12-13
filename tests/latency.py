@@ -3,6 +3,11 @@
 
 The other test scripts start this by themselves. To run it alone:
   sudo python3 tests/latency.py (Ctrl+C to stop)
+
+Three threads:
+  - a small web page on port 9101 that Prometheus reads every second
+  - watch_voip(): a light RTP call (10 packets/s) from c-voip -> VoIP latency, jitter and loss
+  - watch_video(): reads the per-second reports of the iperf3 video server -> video jitter and loss
 """
 import atexit
 import os
@@ -28,6 +33,7 @@ REPLY_WAIT = 20
 LOSS_WINDOW = 100
 
 session = None
+# the latest values, shown on the page as qosi_<name> <value>; NaN = no data
 values = {
     "voip_latency_ms": NAN, "voip_jitter_ms": NAN, "voip_loss_percent": NAN,
     "video_jitter_ms": NAN, "video_loss_percent": NAN,
@@ -38,6 +44,7 @@ class Handler(BaseHTTPRequestHandler):
     """Prometheus reads the values from here."""
 
     def do_GET(self):
+        # answer every request with the values, in the Prometheus text format
         body = "".join(f"qosi_{name} {value}\n" for name, value in values.items())
         self.send_response(200)
         self.send_header("Content-Type", "text/plain; version=0.0.4")
@@ -53,10 +60,12 @@ def average(numbers):
 
 
 def jitter(rtts):
+    """Mean difference between consecutive RTTs, e.g. 21, 22, 21 -> 1 ms."""
     return average([abs(a - b) for a, b in zip(rtts, rtts[1:])])
 
 
 def loss_percent(last_seq, received):
+    """% of the last 100 packets with no reply (the 20 newest are left out)."""
     # the most recent packets don't count, their reply can still be on the way
     end = last_seq - REPLY_WAIT
     sent = range(max(1, end - LOSS_WINDOW + 1), end + 1)
@@ -66,6 +75,7 @@ def loss_percent(last_seq, received):
 
 
 def start_rtp_server():
+    """Starts rtp.py server on srv-voip."""
     # it exits by itself if there's already one running
     subprocess.Popen(["vcmd", "-c", f"{session}/srv-voip", "--", "python3", RTP, "server"],
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
@@ -102,6 +112,7 @@ def read_ping(output):
 
 
 def watch_voip():
+    """Thread: runs a light RTP call and gives its output to read_ping(); starts again if it ends."""
     global session
     while True:
         session = qosi.find_session()
@@ -119,6 +130,7 @@ def watch_voip():
 
 
 def stop_ping():
+    """Stops our RTP call when the program ends."""
     if session:
         subprocess.run(["vcmd", "-c", f"{session}/c-voip", "--", "pkill", "-f", "rtp.py client .* -O"],
                        capture_output=True)
@@ -133,6 +145,7 @@ def read_iperf(line):
 
 
 def watch_video():
+    """Thread: every second reads the new lines of the iperf3 video server log."""
     position = os.path.getsize(VIDEO_LOG) if os.path.exists(VIDEO_LOG) else 0
     idle = 0
     while True:
@@ -142,7 +155,7 @@ def watch_video():
             if os.path.getsize(VIDEO_LOG) < position:
                 position = 0  # the server restarted
             with open(VIDEO_LOG) as f:
-                f.seek(position)
+                f.seek(position)  # continue where we stopped last time
                 lines = f.read().splitlines()
                 position = f.tell()
 
@@ -152,7 +165,7 @@ def watch_video():
             idle = 0
         else:
             idle += 1
-        if idle >= 3:
+        if idle >= 3:  # no video for 3 s: show "no data" in Grafana
             values["video_jitter_ms"] = values["video_loss_percent"] = NAN
 
 
@@ -169,6 +182,7 @@ def start():
 
 
 def main():
+    """Runs it alone and prints the values every second (the other scripts call start())."""
     if os.geteuid() != 0:
         sys.exit("Run with sudo.")
     qosi.find_session()
