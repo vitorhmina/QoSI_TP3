@@ -1,0 +1,1079 @@
+% Relatório final do TP3 de Qualidade de Serviço na Internet
+% Versão num só ficheiro, para o Overleaf. Compila com pdfLaTeX (o compilador por defeito),
+% XeLaTeX ou LuaLaTeX. As imagens têm de estar numa pasta "figuras" ao lado deste ficheiro.
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[portuguese]{babel}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T1]{fontenc}
+  \usepackage{lmodern}
+  \usepackage{textcomp}
+\else
+  \usepackage{fontspec}
+\fi
+\usepackage[a4paper,margin=2cm,headheight=14pt]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage[table]{xcolor}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{listings}
+\usepackage{fancyhdr}
+\usepackage{enumitem}
+\usepackage{amsmath}
+\usepackage{siunitx}
+\usepackage[hidelinks]{hyperref}
+
+\sisetup{output-decimal-marker={,},group-separator={\,}}
+\definecolor{azul}{HTML}{1F5FAD}
+\definecolor{cinza}{HTML}{F4F5F7}
+\definecolor{verde}{HTML}{1E7B45}
+\hypersetup{colorlinks=true,linkcolor=azul,urlcolor=azul,citecolor=azul}
+
+\captionsetup{font=small,labelfont=bf,width=0.94\linewidth}
+\setlist{itemsep=2pt,topsep=4pt}
+
+\lstset{basicstyle=\ttfamily\footnotesize,backgroundcolor=\color{cinza},frame=single,
+  framerule=0pt,breaklines=true,columns=fullflexible,keepspaces=true,
+  keywordstyle=\color{azul}\bfseries,commentstyle=\color{gray}\itshape,stringstyle=\color{verde},
+  xleftmargin=4pt,xrightmargin=4pt,aboveskip=6pt,belowskip=6pt,
+  literate={á}{{\'a}}1 {à}{{\`a}}1 {â}{{\^a}}1 {ã}{{\~a}}1 {é}{{\'e}}1 {ê}{{\^e}}1 {í}{{\'i}}1 {ó}{{\'o}}1 {ô}{{\^o}}1 {õ}{{\~o}}1 {ú}{{\'u}}1 {ç}{{\c c}}1 {Á}{{\'A}}1 {À}{{\`A}}1 {Â}{{\^A}}1 {Ã}{{\~A}}1 {É}{{\'E}}1 {Ê}{{\^E}}1 {Í}{{\'I}}1 {Ó}{{\'O}}1 {Ô}{{\^O}}1 {Õ}{{\~O}}1 {Ú}{{\'U}}1 {Ç}{{\c C}}1}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small QoSI · TP3 · Grupo 9}
+\fancyhead[R]{\small Mecanismos de QoS com VNFs}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\newcommand{\cmd}[1]{\texttt{#1}}
+\newcommand{\figw}{0.97\linewidth}
+
+\begin{document}
+
+% ------------------------------------------------------------------ capa
+\hypersetup{pageanchor=false}
+\begin{titlepage}
+\centering
+\vspace*{1.2cm}
+{\large Universidade do Minho\\Escola de Engenharia\\[2pt]Mestrado em Engenharia Informática\par}
+\vspace{1.6cm}
+{\large Qualidade de Serviço na Internet\\ Ano letivo 2026/2027 — 1.º semestre\par}
+\vspace{1.8cm}
+{\color{azul}\rule{\linewidth}{1pt}\par}
+\vspace{0.4cm}
+{\LARGE\bfseries Implementação de mecanismos de QoS\\[4pt] usando VNFs\par}
+\vspace{0.3cm}
+{\large Trabalho Prático 3 — Relatório final\par}
+\vspace{0.4cm}
+{\color{azul}\rule{\linewidth}{1pt}\par}
+\vspace{2cm}
+{\large Grupo 9\par}
+\vspace{0.4cm}
+\begin{tabular}{ll}
+Luís Lopes & PG64182\\
+Paulo Brochado & PG64183\\
+Vítor Mina & PG64044\\
+\end{tabular}
+\vfill
+{\large 13 de dezembro de 2026\par}
+\end{titlepage}
+\hypersetup{pageanchor=true}
+
+% ------------------------------------------------------------------ resumo
+\begin{abstract}
+\noindent
+Este relatório descreve a conceção, implementação e avaliação de um sistema de Qualidade de Serviço
+(QoS) construído inteiramente com Funções de Rede Virtualizadas (VNFs). Sobre uma topologia
+emulada semelhante à de um pequeno ISP, o tráfego dos clientes atravessa uma cadeia de quatro
+contentores Docker — \emph{firewall} (controlo de acessos), classificador DSCP (por regras ou por
+aprendizagem automática), policer/escalonador HTB e monitor — antes de chegar aos servidores.
+O sistema cobre cinco mecanismos de QoS: controlo de acessos, classificação, policiamento,
+agendamento e monitorização. Para este relatório, o projeto foi
+\textbf{testado de novo de ponta a ponta}: todos os testes unitários das VNFs passaram e as experiências
+foram repetidas (3 repetições por cenário). Com a ligação de \SI{20}{Mbit/s} saturada, a latência
+média do VoIP desce de cerca de \SI{355}{ms} (sem VNFs) para \SI{21,9}{ms} com a cadeia ligada, o
+\emph{jitter} fica cinco vezes menor e as perdas de VoIP e vídeo passam a zero, sem reduzir o débito
+total e com um custo de cerca de 6\,\% de um núcleo de CPU. Com a cadeia ligada, a reexecução reproduz
+os valores que o grupo tinha obtido no ambiente original (\SI{21,8}{ms}); sem QoS, a fila do
+estrangulamento é maior neste ambiente, mas as conclusões são as mesmas. As capturas de ecrã dos testes efetuados comprovam cada um
+destes resultados.
+\end{abstract}
+
+\setcounter{tocdepth}{1}
+\tableofcontents
+\newpage
+
+% ================================================================== 1
+\section{Introdução}
+
+A Qualidade de Serviço (QoS) procura garantir um desempenho previsível às aplicações críticas
+numa rede de melhor esforço, dando prioridade a certo tráfego, controlando o acesso e monitorizando
+os recursos. Tradicionalmente, estas funções vivem em \emph{hardware} dedicado (routers com ACLs, policers, filas). A Virtualização de Funções de Rede (NFV) \cite{etsi-nfv002} separa estas funções
+do equipamento e executa-as como software em máquinas virtuais ou contentores, o que permite
+instanciá-las, encadeá-las e escalá-las dinamicamente, como acontece em redes 5G e na \emph{cloud}.
+
+Este trabalho concebe, implementa e avalia um sistema de QoS baseado em VNFs que cobre os principais
+mecanismos de QoS (classificação, controlo de acessos, policiamento, agendamento e monitorização) e
+inclui uma funcionalidade avançada: a classificação por aprendizagem automática. O impacto das VNFs na
+latência, no \emph{jitter}, no débito e na perda de pacotes é medido \emph{antes e depois} da sua
+aplicação, em condições semelhantes às da Internet (congestionamento, cargas variáveis e falhas).
+
+\paragraph{Contribuições.} As principais contribuições deste trabalho são:
+\begin{itemize}
+  \item uma topologia emulada no CORE \cite{core} com clientes, atacante, routers, servidores, um
+        estrangulamento de \SI{20}{Mbit/s} e dois caminhos possíveis (cadeia de VNFs ou \emph{bypass});
+  \item quatro VNFs em contentores Docker, encadeadas em série: \cmd{vnf-fw}, \cmd{vnf-cls},
+        \cmd{vnf-pol} e \cmd{vnf-mon}, com métricas para Prometheus e \emph{dashboard} Grafana;
+  \item um classificador com dois modos (regras e árvore de decisão), comutável a quente;
+  \item \emph{scripts} de teste reprodutíveis para cada VNF, para quatro cenários comparativos e
+        para varrimentos de carga, perda, atraso e parâmetros;
+  \item uma reexecução completa de todos os testes, documentada com capturas de ecrã, que confirma
+        os resultados e a reprodutibilidade do trabalho.
+\end{itemize}
+
+\paragraph{Estrutura.} A Secção~\ref{sec:enquadramento} resume os conceitos usados. A Secção~\ref{sec:planeamento} apresenta o desenho da solução e o planeamento, e a
+Secção~\ref{sec:impl} descreve a arquitetura e a implementação das VNFs. A Secção~\ref{sec:metodologia} explica a metodologia
+de teste e o ambiente usado. A Secção~\ref{sec:resultados} apresenta os resultados, a
+Secção~\ref{sec:discussao} discute-os e a Secção~\ref{sec:conclusao} conclui.
+
+% ================================================================== 2
+\section{Enquadramento}\label{sec:enquadramento}
+
+\paragraph{DiffServ e IntServ.} O modelo IntServ \cite{rfc1633} reserva recursos por fluxo (RSVP),
+o que não escala no núcleo da rede. O DiffServ \cite{rfc2475} agrega o tráfego em poucas classes,
+marcadas no campo DSCP do cabeçalho IP \cite{rfc2474}, e cada nó aplica um comportamento por classe
+(PHB). Usamos três PHBs normalizados: \emph{Expedited Forwarding} (EF, DSCP 46) para VoIP
+\cite{rfc3246}, \emph{Assured Forwarding} AF31 (DSCP 26) para vídeo \cite{rfc2597} e \emph{Default}
+(DF, DSCP 0) para o tráfego de melhor esforço. Este projeto segue o DiffServ: a classificação é feita
+uma vez, à entrada, e os nós seguintes só leem o DSCP.
+
+\paragraph{NFV e encadeamento de serviços.} A arquitetura ETSI NFV \cite{etsi-nfv002} define as VNFs,
+a infraestrutura que as executa (NFVI) e a orquestração (MANO). Quando o tráfego atravessa várias VNFs
+por uma ordem definida fala-se de \emph{Service Function Chaining} \cite{rfc7665}. Aqui, cada VNF é um
+contentor Docker com duas interfaces e a cadeia é imposta por rotas estáticas.
+
+\paragraph{Policiamento e agendamento.} Um \emph{token bucket} limita o débito médio de um fluxo e
+admite rajadas até ao tamanho do balde. O HTB (\emph{Hierarchical Token Bucket}) \cite{htb} do Linux
+organiza vários \emph{token buckets} em árvore: cada classe tem uma taxa garantida (\emph{rate}), um
+máximo (\emph{ceil}) que pode atingir pedindo emprestado o que as outras não usam, e uma prioridade que
+decide quem é servido e quem pede emprestado primeiro. Nas folhas usam-se filas FIFO ou filas justas
+por fluxo (SFQ \cite{sfq}, FQ-CoDel \cite{rfc8290}).
+
+\paragraph{Requisitos das aplicações.} O VoIP precisa de pouca latência e \emph{jitter}: a ITU-T
+recomenda menos de \SI{150}{ms} de atraso num sentido \cite{g114}. O vídeo em \emph{streaming} precisa
+de débito estável e poucas perdas. Transferências em massa (\emph{bulk}) toleram atraso mas tentam
+ocupar toda a capacidade (TCP), sendo elas que provocam as filas que prejudicam as outras classes.
+
+% ================================================================== 3
+\section{Desenho da solução e planeamento}\label{sec:planeamento}
+
+\subsection{Mecanismos de QoS implementados}
+O sistema cobre \textbf{cinco mecanismos} de QoS, cada um numa VNF própria
+(o policiamento e o agendamento partilham a mesma VNF, porque ambos são feitos pela mesma árvore HTB):
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}clX>{\raggedright\arraybackslash}p{4.6cm}@{}}
+\toprule
+\# & VNF & Aspeto de QoS & Ferramentas \\
+\midrule
+1 & \cmd{vnf-fw}  & Controlo de acessos (\emph{firewall} \emph{stateful}, lista branca) & \cmd{iptables}, conntrack, NFLOG \\
+2 & \cmd{vnf-cls} & Classificação e marcação DSCP (regras ou ML) & Python, Scapy, NFQUEUE, CONNMARK, scikit-learn \\
+3 & \cmd{vnf-pol} & Policiamento (taxa garantida/máxima) e agendamento por prioridade & \cmd{tc} HTB, pfifo, FQ-CoDel \\
+4 & \cmd{vnf-mon} & Monitorização por classe, em tempo real & \emph{raw socket}, Prometheus, Grafana \\
+\bottomrule
+\end{tabularx}
+\caption{VNFs da cadeia e aspetos de QoS que implementam.}
+\label{tab:vnfs}
+\end{table}
+
+\subsection{Topologia}
+A topologia (Figura~\ref{fig:diagrama}) imita um pequeno ISP: à esquerda, a rede externa com três
+clientes (VoIP, vídeo e \emph{bulk}) e um atacante (\cmd{atk}); à direita, a rede protegida com os três
+servidores correspondentes. Entre os routers \cmd{r1} e \cmd{r2} há dois caminhos: a cadeia de VNFs
+(\cmd{10.0.100.0/30} a \cmd{10.0.100.16/30}) e uma ligação direta de \emph{bypass}
+(\cmd{10.0.200.0/30}), usada como referência sem VNFs. A ligação \cmd{r2}–\cmd{s2} está limitada a
+\SI{20}{Mbit/s} e é aí que se forma o congestionamento; a ligação \cmd{r1}–\cmd{s1} acrescenta
+\SI{10}{ms} de atraso em cada sentido. A Figura~\ref{fig:core} mostra a mesma topologia no CORE.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.88\linewidth]{figuras/diagrama_qos_vnf.png}
+\caption{Diagrama lógico da rede e da cadeia de serviço (sentido cliente $\rightarrow$ servidor).}
+\label{fig:diagrama}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.55\linewidth]{figuras/core_topologia.png}
+\caption{A topologia \cmd{topology/chain.xml} aberta no \cmd{core-gui} (captura do ambiente Ubuntu
+do grupo). As quatro VNFs são nós Docker do CORE.}
+\label{fig:core}
+\end{figure}
+
+O encaminhamento é estático, de propósito: um protocolo como o OSPF escolheria sempre o \emph{bypass}
+(um salto) em vez da cadeia (cinco saltos). As rotas de \cmd{r1} e \cmd{r2} vêm do serviço
+StaticRoute do CORE e cada VNF configura as suas duas rotas ao arrancar. O \emph{script}
+\cmd{orchestrator/qosi.py} troca entre a cadeia e o \emph{bypass} alterando apenas duas rotas.
+
+\subsection{Cenários de tráfego}
+\begin{itemize}
+  \item \textbf{VoIP} (baixa latência): uma chamada RTP real (\cmd{tests/rtp.py}), pacotes de
+        \SI{200}{B} a cada \SI{20}{ms} (G.711, \SI{80}{kbit/s}) para a porta UDP 20000, devolvidos
+        pelo servidor para medir o RTT;
+  \item \textbf{Vídeo} (largura de banda): \cmd{iperf3} UDP a \SI{8}{Mbit/s} (4 a \SI{16}{Mbit/s}
+        nos varrimentos);
+  \item \textbf{Bulk} (melhor esforço): quatro fluxos TCP \cmd{iperf3} em paralelo, que tentam
+        ocupar toda a ligação;
+  \item \textbf{Ataque}: \cmd{ping} e chamadas RTP a partir de \cmd{atk}, que não está autorizado.
+\end{itemize}
+
+\subsection{Calendário}
+O projeto foi organizado em quatro fases (Figura~\ref{fig:gantt}): preparação do ambiente e da
+topologia, implementação das VNFs, integração, testes e otimização, e experiências finais. O
+calendário previsto foi cumprido.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.66\linewidth]{figuras/gantt_tp3.png}
+\caption{Diagrama de Gantt das quatro fases do projeto.}
+\label{fig:gantt}
+\end{figure}
+
+% ================================================================== 4
+\section{Arquitetura e implementação das VNFs}\label{sec:impl}
+
+\subsection{Virtualização e orquestração}
+Cada VNF é uma imagem Docker (\cmd{qosi-fw}, \cmd{qosi-cls}, \cmd{qosi-pol}, \cmd{qosi-mon}) construída
+sobre uma imagem base comum (Ubuntu 22.04 com \cmd{iproute2}, \cmd{iptables}, \cmd{tcpdump} e o
+cliente Prometheus). O \cmd{docker compose} constrói as imagens e lança o Prometheus e o Grafana; o
+CORE cria os contentores como nós da topologia e liga-lhes as interfaces \cmd{eth0} (lado dos clientes)
+e \cmd{eth1} (lado dos servidores). Ao arrancar, o \cmd{entrypoint.sh} de cada VNF:
+\begin{enumerate}
+  \item espera pelas interfaces e adiciona as rotas (\cmd{chain-routes.sh}): clientes via o vizinho
+        de \cmd{eth0}, servidores via o vizinho de \cmd{eth1};
+  \item executa \cmd{vnf.py on}, que escreve as regras no \emph{kernel} (\cmd{iptables} ou \cmd{tc})
+        e inicia um pequeno \emph{daemon} que escreve o registo e expõe as métricas na porta 9100.
+\end{enumerate}
+Todas as VNFs têm a mesma interface de controlo (\cmd{vnf.py on}, \cmd{off}, \cmd{status} e
+\cmd{logs}, invocada com \cmd{docker exec}), o que permite aos \emph{scripts}
+de teste ligar e desligar cada função de forma independente — um papel equivalente ao de um gestor de
+VNFs (VNFM) simplificado. O Prometheus lê as métricas pela rede de controlo do CORE
+(\cmd{172.16.0.0/24}), separada da rede medida, para não interferir com o tráfego.
+
+\subsection{\texttt{vnf-fw}: controlo de acessos}
+Uma lista branca \emph{stateful} na cadeia \cmd{FORWARD} da tabela \cmd{filter}. A primeira regra aceita
+os pacotes de ligações já aceites (conntrack), o que deixa passar as respostas dos servidores; depois há
+uma regra por serviço autorizado (origem, destino, protocolo e porto) e, no fim, tudo o resto é
+descartado. As regras NFLOG copiam o primeiro pacote de cada fluxo aceite e os pacotes descartados
+(limitados a 20/s) para o registo, sem decidir nada.
+
+\begin{lstlisting}[language=Python,caption={Lista branca da \texttt{vnf-fw} (excerto de \texttt{vnfs/fw/vnf.py}).}]
+ALLOW = [
+    ("voip-rtp",  VOIP_C,  VOIP_S,  "udp", RTP_PORTS),  # chamada RTP real
+    ("voip-ping", VOIP_C,  VOIP_S,  "icmp", None),
+    ("video-udp", VIDEO_C, VIDEO_S, "udp", PORT),       # stream iperf3
+    ("video-tcp", VIDEO_C, VIDEO_S, "tcp", PORT),       # controlo do iperf3
+    ("bulk",      BULK_C,  BULK_S,  "tcp", PORT),
+]
+ipt("-A", "FORWARD", "-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED", "-j", "ACCEPT")
+for _, src, dst, proto, port in ALLOW: ...            # NFLOG (NEW) + ACCEPT
+ipt("-A", "FORWARD", "-j", "DROP")                     # tudo o resto
+\end{lstlisting}
+
+\subsection{\texttt{vnf-cls}: classificação}
+O classificador usa a tabela \cmd{mangle}. O primeiro pacote de cada fluxo vai, por NFQUEUE, para um
+\emph{daemon} Python que o abre com o Scapy \cite{scapy} e decide a classe. A decisão volta ao \emph{kernel} sob a
+forma de uma marca (1~VoIP, 2~vídeo, 3~\emph{bulk}), que é guardada na ligação (\cmd{CONNMARK}) e
+traduzida no DSCP (46, 26 ou 0). Os pacotes seguintes do fluxo recuperam a marca da ligação e são
+marcados no \emph{kernel}, sem voltar ao Python. A opção \cmd{--queue-bypass} garante que, se o
+\emph{daemon} falhar, o tráfego continua a passar (sem DSCP).
+
+\begin{lstlisting}[language=Python,caption={Modo por regras do classificador (\texttt{vnfs/cls/vnf.py}).}]
+def classify_rules(ip):
+    if ip.haslayer(ICMP):
+        return "voip"
+    if ip.haslayer(UDP):
+        data = bytes(ip[UDP].payload)
+        is_rtp = len(data) >= 12 and data[0] >> 6 == 2      # RTP versão 2
+        if is_rtp and 16384 <= ip[UDP].dport <= 32767:      # gama RTP habitual
+            return "voip"
+        return "video"
+    return "bulk"
+\end{lstlisting}
+
+\paragraph{Modo de aprendizagem automática.} Como funcionalidade avançada, o classificador tem um
+modo ML que olha para o \emph{comportamento} do fluxo e não para endereços ou portos: observa os
+primeiros 8 pacotes (ou 1\,s) e calcula 13 atributos (protocolo, tamanhos dos pacotes, tempos entre
+chegadas, débito). Uma árvore de decisão scikit-learn \cite{sklearn}, treinada durante a construção da
+imagem com fluxos sintéticos e fluxos reais recolhidos no laboratório (modo \cmd{collect}), decide a
+classe. Enquanto o fluxo está a ser observado os seus pacotes seguem como melhor esforço. O modo pode
+ser mudado a quente (\cmd{vnf.py mode ml|rules|collect}) e o modelo pode ser retreinado
+(\cmd{vnf.py train}) sem reiniciar a VNF. A árvore foi preferida à \emph{random forest} por ser quase
+tão exata e cerca de 50 vezes mais rápida por fluxo (Tabela~\ref{tab:ml-modelos}).
+
+\subsection{\texttt{vnf-pol}: policiamento e agendamento}
+A VNF constrói uma árvore HTB na interface de saída (\cmd{eth1}), com \SI{19}{Mbit/s} no total —
+ligeiramente abaixo dos \SI{20}{Mbit/s} da ligação, para que a fila se forme dentro da VNF, onde se
+escolhe a ordem, e não no router seguinte, que tem uma única fila FIFO. Filtros \cmd{u32} sobre o DSCP
+enviam cada pacote para a sua classe:
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lccccl@{}}
+\toprule
+Classe & DSCP & Taxa garantida & Máximo (\emph{ceil}) & Prioridade & Fila \\
+\midrule
+VoIP  & EF (46)   & \SI{1}{Mbit/s}  & \SI{19}{Mbit/s} & 0 & pfifo (50 pacotes) \\
+Vídeo & AF31 (26) & \SI{13}{Mbit/s} & \SI{19}{Mbit/s} & 1 & pfifo (200 pacotes) \\
+Bulk  & DF (0)    & \SI{5}{Mbit/s}  & \SI{19}{Mbit/s} & 2 & FQ-CoDel \\
+\bottomrule
+\end{tabular}
+\caption{Árvore HTB da \cmd{vnf-pol}. As taxas garantidas somam \SI{19}{Mbit/s}; o \emph{bulk} fica
+sempre com cerca de 25\,\% da ligação, como recomenda a Cisco para o melhor esforço \cite{cisco-qos}.}
+\label{tab:htb}
+\end{table}
+
+O HTB serve primeiro a taxa garantida de cada classe e depois empresta o restante por prioridade, até
+ao máximo. Como o VoIP tem prioridade 0, um pacote de voz espera no máximo por um pacote que já esteja
+a ser transmitido, e não por centenas de pacotes de \emph{bulk}. O máximo do \emph{bulk} pode ser
+reduzido com a variável \cmd{BULK\_CEIL} para policiar este tráfego com mais força.
+
+\subsection{\texttt{vnf-mon}: monitorização}
+O monitor não altera o tráfego: um \emph{raw socket} (\cmd{AF\_PACKET}) recebe uma cópia de cada pacote
+que entra, lê três campos (tipo Ethernet, DSCP e comprimento) e conta pacotes e bytes por classe. A cada
+segundo escreve o débito por classe num CSV e expõe-no ao Prometheus \cite{prometheus}. Todas as VNFs exportam também os
+seus contadores (pacotes aceites/descartados, fluxos por classe, \emph{backlog} e perdas por fila HTB) e
+o \emph{script} \cmd{tests/latency.py} exporta a latência, \emph{jitter} e perdas do VoIP e do vídeo
+medidas durante os testes. O \emph{dashboard} Grafana junta tudo, uma secção por VNF.
+
+% ===== início de metodologia.tex =====
+% ================================================================== 5
+\section{Metodologia de teste}\label{sec:metodologia}
+
+\subsection{Ambiente de execução dos testes}\label{sec:ambiente}
+O projeto foi desenvolvido para Ubuntu 22.04 (amd64) com o CORE 9.2.1. Para este relatório todos os
+testes foram \textbf{executados de novo}, a partir do repositório, num Mac com Apple M1 Max
+(arm64), onde o CORE não está disponível (só há pacotes amd64). Para correr exatamente o mesmo código
+e os mesmos \emph{scripts} de teste, sem lhes alterar uma linha, construiu-se um laboratório que
+reproduz a sessão CORE do ficheiro \cmd{topology/chain.xml} sobre o Docker Desktop
+(Tabela~\ref{tab:ambiente}):
+
+\begin{itemize}
+  \item cada PC, servidor e router é um conjunto de \emph{namespaces} Linux próprio (rede, PIDs,
+        \emph{mounts} e \emph{hostname}), tal como os nós criados pelo \cmd{vnoded} do CORE;
+  \item as VNFs são as imagens \cmd{qosi-*} do projeto, lançadas com os mesmos parâmetros que o CORE
+        usa para nós Docker (\cmd{--net=none --privileged}); as interfaces são pares \emph{veth}
+        movidos para dentro dos contentores com os endereços do \cmd{chain.xml};
+  \item os \emph{switches} \cmd{s1} e \cmd{s2} são \emph{bridges} Linux e as opções das ligações são
+        aplicadas como no CORE 9, com \cmd{tc netem} \cite{netem} nos dois extremos da ligação
+        (\SI{10}{ms} em \cmd{r1}–\cmd{s1}; \SI{20}{Mbit/s} em \cmd{r2}–\cmd{s2});
+  \item há uma rede de controlo \cmd{172.16.0.0/24} para o Prometheus, como no CORE;
+  \item um pequeno substituto do comando \cmd{vcmd} do CORE (\cmd{nsenter} nos \emph{namespaces} do
+        nó) permite que \cmd{tests/*.py}, \cmd{vnfs/*/test.sh} e \cmd{orchestrator/qosi.py} corram
+        sem alterações.
+\end{itemize}
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X@{}}
+\toprule
+Componente & Versão \\
+\midrule
+Máquina & Mac com Apple M1 Max (arm64), macOS 26.6 \\
+Virtualização & Docker Desktop, Docker Engine 29.9.2, kernel Linux 7.0.14-linuxkit, 10 vCPUs, \SI{8}{GB} \\
+VNFs & Ubuntu 22.04, Python 3.10.12, iptables 1.8.7 (nf\_tables), iproute2 5.15, Scapy 2.4.4, scikit-learn 1.7.2 \\
+Geração de tráfego & iperf 3.9 \cite{iperf}, \cmd{tests/rtp.py} (RTP/G.711) \\
+Monitorização & Prometheus e Grafana 13.3 (imagens oficiais) \\
+\bottomrule
+\end{tabularx}
+\caption{Ambiente em que os testes deste relatório foram executados.}
+\label{tab:ambiente}
+\end{table}
+
+O \emph{kernel} do Docker Desktop tem HTB, netem, SFQ, NFQUEUE, NFLOG e o alvo DSCP, mas
+\textbf{não tem o FQ-CoDel}. A única alteração feita para estes testes foi, por isso, na cópia de
+teste da \cmd{vnf-pol}: se a criação da fila \cmd{fq\_codel} da classe \emph{bulk} falhar, é usada uma
+fila SFQ, também justa por fluxo mas sem a gestão ativa de filas do CoDel. As outras classes, a árvore
+HTB e todas as restantes VNFs são exatamente as do repositório. Esta diferença afeta apenas a forma como
+o \emph{bulk} partilha a sua fila e é discutida na Secção~\ref{sec:discussao}.
+
+Os \emph{scripts} do laboratório (\cmd{relatorio/lab/}) ficam junto ao relatório para que estes
+resultados também possam ser reproduzidos.
+
+\subsection{Carga de referência}
+Todos os cenários usam a mesma carga (\cmd{tests/run\_tests.py}): em $t=0$ começa uma chamada RTP de
+\SI{35}{s} e um \emph{stream} de vídeo UDP de \SI{8}{Mbit/s} durante \SI{30}{s}; em $t=5\,$s começam
+quatro fluxos TCP de \emph{bulk} durante \SI{20}{s}, que saturam a ligação de \SI{20}{Mbit/s}. Antes de
+cada repetição, o atacante faz três \cmd{ping} ao servidor VoIP para verificar se é bloqueado.
+
+\subsection{Cenários comparados}
+\begin{itemize}
+  \item \textbf{bypass} — caminho direto \cmd{r1}–\cmd{r2}, sem VNFs (referência sem virtualização);
+  \item \textbf{off} — tráfego pela cadeia, com as VNFs desligadas (custo dos saltos extra);
+  \item \textbf{nopol} — \emph{firewall} e classificador ligados, policer desligado;
+  \item \textbf{on} — cadeia completa ligada.
+\end{itemize}
+O monitor está sempre ligado, porque é o ponto de medida. Cada cenário foi repetido 3 vezes, de forma
+intercalada (repetição 1 de todos os cenários, depois a 2, depois a 3), e os resultados são média
+$\pm$ desvio-padrão.
+
+\subsection{Métricas}
+\begin{itemize}
+  \item \textbf{RTT do VoIP}: tempo de ida e volta de cada pacote RTP (média e percentil 95);
+  \item \textbf{\emph{jitter} do VoIP}: média da diferença absoluta entre RTTs consecutivos;
+  \item \textbf{perdas}: pacotes RTP sem resposta; perdas do vídeo reportadas pelo \cmd{iperf3};
+  \item \textbf{débito}: do vídeo e do \emph{bulk} (\cmd{iperf3}), e por classe à saída da cadeia (monitor);
+  \item \textbf{custo das VNFs}: CPU (em \% de um núcleo) e memória de cada contentor
+        (\cmd{docker stats}, amostrado a cada \SI{0,5}{s}).
+\end{itemize}
+
+\subsection{Varrimentos}
+Para simular condições semelhantes às da Internet, \cmd{tests/sweep.py} repete a mesma carga (cenários
+\emph{off} e \emph{on}, 3 repetições) variando uma condição de cada vez: o débito do vídeo
+(4–\SI{16}{Mbit/s}), a perda na rede (0–3\,\%) e o atraso (0–\SI{40}{ms} em cada extremo). A perda e o
+atraso são introduzidos com \cmd{netem} em todos os clientes e servidores, ou seja, fora da cadeia. Por
+fim, varia-se o máximo do \emph{bulk} no HTB (\cmd{BULK\_CEIL}) para afinar o policiamento.
+% ===== fim de metodologia.tex =====
+% ===== início de resultados.tex =====
+% ================================================================== 6
+\section{Resultados}\label{sec:resultados}
+
+Todas as figuras desta secção vêm dos testes executados para este relatório. As capturas de terminal
+mostram a saída real dos \emph{scripts} do repositório; os gráficos foram gerados a partir dos ficheiros
+brutos de cada repetição (\cmd{relatorio/dados/}).
+
+\subsection{A cadeia de serviço}
+Com a sessão a correr, o tráfego dos clientes atravessa as quatro VNFs pela ordem prevista
+(Figura~\ref{fig:t-chain}): \cmd{r1} (\cmd{10.0.1.1}) $\rightarrow$ \cmd{vnf-fw} (\cmd{.2})
+$\rightarrow$ \cmd{vnf-cls} (\cmd{.6}) $\rightarrow$ \cmd{vnf-pol} (\cmd{.10}) $\rightarrow$
+\cmd{vnf-mon} (\cmd{.14}) $\rightarrow$ \cmd{r2} (\cmd{.18}) $\rightarrow$ servidor. Os \SI{20}{ms}
+iniciais vêm do atraso configurado na ligação \cmd{r1}–\cmd{s1} (\SI{10}{ms} em cada sentido); as quatro
+VNFs juntas acrescentam cerca de \SI{1}{ms} ao \cmd{traceroute} sem carga.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.66\linewidth]{figuras/term_chain.png}
+\caption{\cmd{traceroute} de \cmd{c-voip} para \cmd{srv-voip} pela cadeia, rotas de \cmd{r1} e os
+quatro contentores VNF em execução.}
+\label{fig:t-chain}
+\end{figure}
+
+\subsection{Testes individuais das VNFs}
+Antes de avaliar a cadeia completa, cada VNF foi testada isoladamente com tráfego controlado. Para isso
+existem quatro \emph{scripts}, um por VNF (\cmd{vnfs/<vnf>/test.sh}). Foram todos executados e todas
+as verificações passaram (Tabela~\ref{tab:unit}).
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}llc>{\raggedright\arraybackslash}X@{}}
+\toprule
+VNF & \emph{Script} & Verificações & O que prova \\
+\midrule
+\cmd{vnf-fw}  & \cmd{vnfs/fw/test.sh}  & 7/7 OK  & lista branca: \cmd{atk} e serviços não autorizados bloqueados \\
+\cmd{vnf-cls} & \cmd{vnfs/cls/test.sh} & 15/15 OK & DSCP certo por classe, em modo regras e em modo ML \\
+\cmd{vnf-pol} & \cmd{vnfs/pol/test.sh} & — & RTT VoIP \SI{356}{ms} $\rightarrow$ \SI{22,5}{ms} com o policer \\
+\cmd{vnf-mon} & \cmd{vnfs/mon/test.sh} & 4/4 OK  & contagem por classe; vídeo medido a \SI{4,11}{Mbit/s} (enviado: 4) \\
+\bottomrule
+\end{tabularx}
+\caption{Resumo dos testes individuais das VNFs.}
+\label{tab:unit}
+\end{table}
+
+\paragraph{Firewall.} Com a VNF desligada o atacante chega ao servidor; ligada, só passam os serviços
+da lista branca (Figura~\ref{fig:t-fw}). Os contadores mostram que todos os pacotes descartados
+chegaram à última regra (\cmd{DROP}) e o registo NFLOG identifica a origem de cada um
+(Figura~\ref{fig:t-fwlog}, no Anexo~\ref{sec:capturas}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.86\linewidth]{figuras/term_fw.png}
+\caption{Teste da \cmd{vnf-fw} e contadores das regras \cmd{iptables} no fim do teste.}
+\label{fig:t-fw}
+\end{figure}
+
+\paragraph{Classificador.} O teste captura com \cmd{tcpdump} os pacotes à saída da \cmd{vnf-cls} e lê o
+byte ToS (DSCP$\times$4): \cmd{0xb8} = EF, \cmd{0x68} = AF31, \cmd{0x0} = DF
+(Figura~\ref{fig:t-cls}). Em modo regras, o primeiro pacote já sai marcado, e até um DSCP posto pelo
+cliente (CS1) é reescrito, o que impede um cliente de se auto-promover. Em modo ML, o primeiro pacote sai
+como melhor esforço (o fluxo ainda está a ser observado) e, depois da janela de 8 pacotes, a árvore
+de decisão atribui a classe certa a todos os fluxos, com probabilidade 1,00. A mudança de modo foi
+feita a quente, sem reiniciar o \emph{daemon}. A Figura~\ref{fig:t-clsstatus} (Anexo~\ref{sec:capturas}) mostra os contadores
+das regras \cmd{mangle}: apenas 55 pacotes (o primeiro de cada fluxo e os da janela do ML) foram ao
+Python via NFQUEUE, enquanto as regras DSCP marcaram mais de 5\,000 pacotes diretamente no
+\emph{kernel}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.62\linewidth]{figuras/term_cls.png}
+\caption{Teste da \cmd{vnf-cls} em modo regras e em modo ML, com o registo das decisões do modelo.}
+\label{fig:t-cls}
+\end{figure}
+
+\paragraph{Policer.} O teste envia a mesma carga com a VNF desligada e ligada
+(Figura~\ref{fig:t-pol}). Sem o policer, a fila forma-se na ligação de \cmd{r2}: o RTT médio do VoIP
+sobe para \SI{356}{ms} (máximo \SI{875}{ms}) e o vídeo perde 0,18\,\% dos pacotes. Com o policer, o
+RTT médio fica em \SI{22,5}{ms} e o vídeo não perde nenhum pacote. Os contadores do HTB confirmam o
+comportamento esperado: a classe VoIP (prio 0) e a de vídeo não descartaram nenhum pacote, e só o
+\emph{bulk} teve descartes (8 pacotes) e pediu emprestado acima da sua taxa garantida
+(\emph{borrowed}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.8\linewidth]{figuras/term_pol.png}
+\caption{Teste da \cmd{vnf-pol}: mesma carga sem e com o policer, e estatísticas das classes HTB.}
+\label{fig:t-pol}
+\end{figure}
+
+\paragraph{Monitor.} Com VoIP, vídeo a \SI{4}{Mbit/s} e \emph{bulk} em simultâneo, o monitor contou
+pacotes nas três classes e mediu o vídeo a \SI{4,11}{Mbit/s} — o valor enviado mais os cabeçalhos
+(Figura~\ref{fig:t-mon}). O CSV tem uma linha por segundo com o débito e os pacotes de cada classe.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.6\linewidth]{figuras/term_mon.png}
+\caption{Teste da \cmd{vnf-mon} e últimas linhas do CSV (tempo; Mbit/s e pacotes de VoIP, vídeo,
+\emph{bulk} e outros).}
+\label{fig:t-mon}
+\end{figure}
+
+\subsection{Cadeia integrada: os quatro cenários}\label{sec:cenarios}
+
+A Tabela~\ref{tab:final} e as Figuras~\ref{fig:rtt}–\ref{fig:comp} resumem as 12 execuções da carga de
+referência (4 cenários $\times$ 3 repetições).
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Métrica & \multicolumn{1}{c}{bypass} & \multicolumn{1}{c}{off} & \multicolumn{1}{c}{nopol} & \multicolumn{1}{c}{on} \\
+\midrule
+Atacante bloqueado            & não & não & sim & sim \\
+RTT médio VoIP (ms)           & $357{,}4 \pm 13{,}6$ & $354{,}2 \pm 16{,}2$ & $355{,}6 \pm 32{,}5$ & $\mathbf{21{,}9 \pm 0{,}1}$ \\
+RTT p95 VoIP (ms)             & $803{,}9 \pm 15{,}1$ & $796{,}8 \pm 17{,}7$ & $795{,}1 \pm 26{,}8$ & $\mathbf{24{,}3 \pm 0{,}4}$ \\
+\emph{Jitter} VoIP (ms)       & $4{,}89 \pm 0{,}59$ & $4{,}92 \pm 0{,}54$ & $5{,}23 \pm 0{,}08$ & $\mathbf{0{,}99 \pm 0{,}13}$ \\
+Perda VoIP (\%)               & $0{,}46 \pm 0{,}35$ & $0{,}51 \pm 0{,}21$ & $0{,}55 \pm 0{,}18$ & $\mathbf{0{,}00}$ \\
+Débito vídeo (Mbit/s)         & $8{,}00$ & $8{,}00$ & $8{,}00$ & $8{,}00$ \\
+Perda vídeo (\%)              & $0{,}35 \pm 0{,}21$ & $0{,}30 \pm 0{,}13$ & $0{,}34 \pm 0{,}04$ & $\mathbf{0{,}00}$ \\
+Débito \emph{bulk} (Mbit/s)   & $10{,}6 \pm 0{,}4$ & $10{,}4 \pm 0{,}4$ & $10{,}1 \pm 1{,}2$ & $10{,}1 \pm 0{,}0$ \\
+Retransmissões TCP \emph{bulk}& $550 \pm 58$ & $538 \pm 73$ & $524 \pm 30$ & $\mathbf{83 \pm 20}$ \\
+CPU das VNFs (\% de 1 núcleo) & $0{,}4$ & $4{,}1 \pm 0{,}2$ & $5{,}2 \pm 0{,}2$ & $6{,}0 \pm 0{,}6$ \\
+Memória das VNFs (MB)         & $21$ & $22$ & $107$ & $119$ \\
+\bottomrule
+\end{tabular}
+\caption{Resultados dos quatro cenários (média $\pm$ desvio-padrão, 3 repetições).}
+\label{tab:final}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\linewidth]{figuras/res_voip_rtt.png}
+\caption{RTT de cada pacote VoIP ao longo do tempo (repetição 1 de cada cenário, escala logarítmica).
+A zona cinzenta é o período em que o \emph{bulk} está ativo.}
+\label{fig:rtt}
+\end{figure}
+
+Assim que o \emph{bulk} começa ($t=5\,$s), a fila única do estrangulamento enche e o RTT do VoIP sobe
+até cerca de \SI{850}{ms} em todos os cenários exceto no \emph{on}, onde se mantém nos
+\SI{22}{ms} do caminho sem carga (Figura~\ref{fig:rtt}). Três observações importantes:
+
+\begin{itemize}
+  \item \textbf{A classificação sozinha não chega.} No cenário \emph{nopol} o VoIP sai do classificador
+        corretamente marcado como EF, mas nenhum nó a seguir age sobre a marca, e o resultado é igual ao
+        de não ter VNFs. A classificação só tem efeito em conjunto com o agendamento.
+  \item \textbf{Atravessar a cadeia não custa latência mensurável.} Sem carga (primeiros \SI{5}{s}), o
+        RTT médio é de \SI{22,1}{ms} no \emph{bypass} e \SI{21,8}{ms} com a cadeia desligada; com a
+        cadeia ligada é \SI{21,7}{ms}. As diferenças estão dentro do ruído.
+  \item \textbf{O débito total mantém-se.} O vídeo recebe sempre os seus \SI{8}{Mbit/s} e o
+        \emph{bulk} fica com o resto (cerca de \SI{10}{Mbit/s}) em todos os cenários. Com o policer, o
+        \emph{bulk} tem 6 vezes menos retransmissões: as perdas passam a acontecer numa fila justa da
+        própria classe e não numa fila partilhada de 1\,000 pacotes.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\linewidth]{figuras/res_comparacao.png}
+\caption{Comparação dos cenários (média $\pm$ desvio-padrão de 3 repetições).}
+\label{fig:comp}
+\end{figure}
+
+A Figura~\ref{fig:mon} mostra, a partir do CSV do monitor, como a ligação é partilhada com a cadeia
+ligada: o vídeo mantém os seus \SI{8}{Mbit/s} enquanto o \emph{bulk} ocupa o restante até ao limite de
+\SI{19}{Mbit/s} do HTB. O VoIP (\SI{0,08}{Mbit/s}) quase não se vê à escala do gráfico, o que mostra
+que a prioridade absoluta dada à voz praticamente não retira capacidade às outras classes.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.8\linewidth]{figuras/res_mon_on.png}
+\caption{Débito por classe à saída da cadeia, medido pela \cmd{vnf-mon} (cenário \emph{on}, repetição 1).}
+\label{fig:mon}
+\end{figure}
+
+\paragraph{Custo das VNFs.} Com a cadeia completa ligada, as quatro VNFs usam em média 6\,\% de um
+núcleo e \SI{119}{MB} de memória (Figura~\ref{fig:cpu}). O monitor é a VNF mais cara (\SI{3,7}{\%}),
+porque conta cada pacote em Python; a \emph{firewall}, o classificador e o policer fazem o trabalho por
+pacote no \emph{kernel} (\cmd{iptables}, \cmd{tc}) e usam menos de 1\,\% cada. O salto de memória nos
+cenários \emph{nopol} e \emph{on} deve-se às bibliotecas Python do classificador (Scapy e scikit-learn).
+O \cmd{docker stats} só conta os processos de cada contentor, não o encaminhamento de pacotes feito
+pelo \emph{kernel}, pelo que estes valores são um limite inferior do custo real.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.55\linewidth]{figuras/res_cpu.png}
+\caption{CPU de cada VNF durante a carga, por cenário.}
+\label{fig:cpu}
+\end{figure}
+
+\paragraph{Monitorização em tempo real.} O Prometheus recolheu as métricas de todas as VNFs durante os
+testes e o \emph{dashboard} Grafana do projeto mostra-as ao vivo (Figura~\ref{fig:graf-q}; os painéis das VNFs, do policer e do monitor estão nas Figuras~\ref{fig:graf-vnfs} e~\ref{fig:graf-pm}, no Anexo~\ref{sec:capturas}).
+O intervalo capturado cobre o fim do cenário \emph{nopol} e o cenário \emph{on} da terceira repetição:
+a latência do VoIP sobe a centenas de milissegundos enquanto o policer está desligado e cai para o valor
+de base assim que é ligado.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.82\linewidth]{figuras/grafana_qualidade.png}
+\caption{\emph{Dashboard} Grafana: qualidade do VoIP e do vídeo medida durante os testes. A partir
+das 20:32:50 (cenário \emph{on}) a latência e o \emph{jitter} do VoIP estabilizam.}
+\label{fig:graf-q}
+\end{figure}
+% ===== fim de resultados.tex =====
+% ===== início de varrimentos.tex =====
+\subsection{Carga variável}\label{sec:carga}
+Mantendo o \emph{bulk}, variou-se o débito do vídeo de 4 a \SI{16}{Mbit/s}
+(Tabela~\ref{tab:carga} e Figura~\ref{fig:carga}).
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}rrrrrrr@{}}
+\toprule
+& \multicolumn{2}{c}{RTT médio VoIP (ms)} & \multicolumn{2}{c}{Perda vídeo (\%)} & \multicolumn{2}{c}{\emph{Bulk} (Mbit/s)} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}
+Vídeo & off & on & off & on & off & on \\
+\midrule
+\SI{4}{Mbit/s}  & 367,2 & 22,6 & 0,12 & 0,00 & 13,5 & 13,9 \\
+\SI{8}{Mbit/s}  & 349,5 & 22,4 & 0,42 & 0,00 & 10,2 & 10,1 \\
+\SI{12}{Mbit/s} & 369,0 & 22,2 & 0,40 & 0,00 & 7,1 & 6,1 \\
+\SI{16}{Mbit/s} & 388,5 & 21,8 & 0,50 & 10,59 & 3,2 & 4,7 \\
+\bottomrule
+\end{tabular}
+\caption{Efeito da carga de vídeo (média de 3 repetições).}
+\label{tab:carga}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\linewidth]{figuras/res_sweep_carga.png}
+\caption{Latência do VoIP, perda do vídeo e débito do \emph{bulk} em função da carga de vídeo.}
+\label{fig:carga}
+\end{figure}
+
+Sem as VNFs, o VoIP fica sempre acima de \SI{350}{ms} (até \SI{389}{ms} com \SI{16}{Mbit/s} de
+vídeo), porque o TCP do \emph{bulk} enche a fila em qualquer caso; com elas, mantém-se em
+\SI{22}{ms} independentemente da carga. O vídeo não perde pacotes enquanto cabe na sua taxa garantida
+de \SI{13}{Mbit/s}. A \SI{16}{Mbit/s} pede mais do que a sua quota e é ele que absorve a perda
+(10,6\,\%), enquanto o \emph{bulk} conserva a sua parte garantida (\SI{4,7}{Mbit/s}, contra
+\SI{3,2}{Mbit/s} sem VNFs). É o comportamento pretendido do policiamento: quem excede o contrato é quem
+sofre, e as outras classes ficam protegidas.
+
+\subsection{Perdas na rede}
+A Tabela~\ref{tab:perda} mostra o efeito de perdas aleatórias introduzidas pelo \cmd{netem} em todos
+os clientes e servidores, ou seja, fora da cadeia (Figura~\ref{fig:perda}).
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}rrrrrrr@{}}
+\toprule
+& \multicolumn{2}{c}{RTT médio VoIP (ms)} & \multicolumn{2}{c}{Perda VoIP (\%)} & \multicolumn{2}{c}{Perda vídeo (\%)} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}
+Perda na rede & off & on & off & on & off & on \\
+\midrule
+0\,\% & 361,2 & 22,6 & 0,40 & 0,00 & 0,28 & 0,00 \\
+1\,\% & 49,4  & 22,3 & 1,75 & 1,96 & 1,04 & 1,04 \\
+3\,\% & 25,7  & 22,4 & 6,34 & 5,73 & 3,08 & 2,94 \\
+\bottomrule
+\end{tabular}
+\caption{Efeito de perdas na rede (média de 3 repetições).}
+\label{tab:perda}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\linewidth]{figuras/res_sweep_perda.png}
+\caption{Latência, perda e \emph{jitter} do VoIP em função da perda introduzida na rede.}
+\label{fig:perda}
+\end{figure}
+
+As VNFs não conseguem evitar perdas que acontecem fora da cadeia: com ou sem elas, o VoIP perde cerca
+do dobro da perda configurada, porque tanto o pedido (à saída do cliente) como a resposta (à saída do
+servidor) passam por um \cmd{netem}, enquanto o vídeo, que só vai num sentido, perde aproximadamente
+a perda configurada. Sem as VNFs, a latência do VoIP \emph{desce} com a perda
+apenas porque o TCP do \emph{bulk} reage às perdas reduzindo a janela e a fila partilhada deixa de
+encher (\SI{49}{ms} com 1\,\%, \SI{26}{ms} com 3\,\%); com as VNFs o VoIP fica nos \SI{22}{ms} em
+todos os casos. A QoS protege contra o congestionamento, não contra perdas na ligação.
+
+\subsection{Atraso na rede}
+Por fim, acrescentou-se atraso com \cmd{netem} em cada cliente e servidor (Tabela~\ref{tab:atraso},
+Figura~\ref{fig:atraso}).
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}rrrrrrr@{}}
+\toprule
+& \multicolumn{2}{c}{RTT médio VoIP (ms)} & \multicolumn{2}{c}{RTT p95 VoIP (ms)} & \multicolumn{2}{c}{\emph{Jitter} VoIP (ms)} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}
+Atraso (cada extremo) & off & on & off & on & off & on \\
+\midrule
+\SI{0}{ms}  & 344,4 & 22,5  & 768,4 & 26,4  & 5,69 & 1,29 \\
+\SI{20}{ms} & 387,8 & 63,6  & 845,9 & 69,1  & 6,97 & 1,88 \\
+\SI{40}{ms} & 422,5 & 103,0 & 893,0 & 106,6 & 6,98 & 1,56 \\
+\bottomrule
+\end{tabular}
+\caption{Efeito do atraso na rede (média de 3 repetições).}
+\label{tab:atraso}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\linewidth]{figuras/res_sweep_atraso.png}
+\caption{Latência e \emph{jitter} do VoIP e débito do \emph{bulk} em função do atraso acrescentado.}
+\label{fig:atraso}
+\end{figure}
+
+Com as VNFs, o RTT do VoIP cresce exatamente o atraso acrescentado — duas vezes por ida e volta
+(\SI{+41}{ms} e \SI{+81}{ms}) — sem nenhuma fila por cima. Mesmo com \SI{40}{ms} em cada extremo o RTT
+fica em \SI{103}{ms}, ou seja, cerca de \SI{52}{ms} num sentido, bem abaixo dos \SI{150}{ms}
+recomendados para voz \cite{g114}. Sem as VNFs, a fila acrescenta mais de \SI{300}{ms} em todos os
+casos, e o atraso só se soma a ela.
+
+\subsection{Afinação do máximo do \emph{bulk}}\label{sec:tuning}
+Para afinar o equilíbrio entre a proteção do tráfego prioritário e a utilização da ligação, variou-se
+o máximo
+(\emph{ceil}) da classe \emph{bulk} no HTB, com a cadeia ligada (Tabela~\ref{tab:tuning}).
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}rrrrr@{}}
+\toprule
+\emph{Ceil} do \emph{bulk} & RTT médio VoIP (ms) & \emph{Jitter} VoIP (ms) & Perda vídeo (\%) & \emph{Bulk} (Mbit/s) \\
+\midrule
+\SI{10}{Mbit/s} & $21{,}8 \pm 0{,}1$ & $0{,}98 \pm 0{,}06$ & 0 & $9{,}4 \pm 0{,}0$ \\
+\SI{14}{Mbit/s} & $22{,}3 \pm 0{,}4$ & $1{,}22 \pm 0{,}23$ & 0 & $10{,}0 \pm 0{,}0$ \\
+\SI{19}{Mbit/s} & $22{,}8 \pm 0{,}2$ & $1{,}59 \pm 0{,}12$ & 0 & $9{,}4 \pm 0{,}8$ \\
+\bottomrule
+\end{tabular}
+\caption{Efeito do máximo do \emph{bulk} (cadeia ligada, vídeo a \SI{8}{Mbit/s}, 3 repetições).}
+\label{tab:tuning}
+\end{table}
+
+As prioridades do HTB já protegem o VoIP com qualquer dos valores: a latência varia menos de
+\SI{1}{ms}. Neste ambiente, limitar o \emph{bulk} reduz ligeiramente o \emph{jitter} (de
+\SI{1,59}{ms} para \SI{0,98}{ms}), provavelmente porque há menos pacotes de \emph{bulk} em
+trânsito à frente da voz; no ambiente original, com FQ-CoDel, o efeito foi muito menor
+(\SI{0,54}{ms} a \SI{0,63}{ms}). O custo é que, com
+\SI{10}{Mbit/s}, o \emph{bulk} nunca pode usar a capacidade que o vídeo deixe livre. Como o ganho é
+inferior a \SI{1}{ms} — irrelevante para a voz — mantém-se o máximo de \SI{19}{Mbit/s} escolhido pelo
+grupo, que privilegia a utilização da ligação: o policiamento só deve cortar quando há outra classe
+a precisar da capacidade.
+
+\subsection{Classificação: regras \emph{versus} aprendizagem automática}\label{sec:ml}
+O modelo é treinado quando a imagem da \cmd{vnf-cls} é construída, com 3\,094 fluxos (3\,000 sintéticos
+e 94 recolhidos no laboratório em modo \cmd{collect}). O treino compara uma árvore de decisão com uma
+\emph{random forest} (Tabela~\ref{tab:ml-modelos}; relatório completo do treino na Figura~\ref{fig:train}, no Anexo~\ref{sec:capturas}).
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Modelo & Exatidão (\emph{holdout} 25\,\%) & F1 macro & Validação cruzada (5) & Tempo por fluxo \\
+\midrule
+Árvore de decisão & 99,7\,\% & 0,997 & $99{,}8 \pm 0{,}3$\,\% & \SI{36}{\micro s} \\
+\emph{Random forest} & 99,9\,\% & 0,999 & $99{,}9 \pm 0{,}2$\,\% & \SI{1882}{\micro s} \\
+\bottomrule
+\end{tabular}
+\caption{Comparação dos modelos (reexecução do treino nesta máquina).}
+\label{tab:ml-modelos}
+\end{table}
+
+A árvore é praticamente tão exata como a floresta, mas cerca de 50 vezes mais rápida por fluxo e pode
+ser impressa como um conjunto de regras legíveis. Os atributos mais importantes são o débito do fluxo,
+o protocolo e a fração de pacotes grandes e pequenos. Os 19 fluxos reais reservados para teste foram
+todos bem classificados.
+
+Para avaliar os dois modos com tráfego vivo, \cmd{tests/cls\_accuracy.py} gera o mesmo tráfego
+aleatório (\SI{300}{s}, semente 42: uma chamada RTP contínua, \emph{streams} de vídeo e
+transferências TCP cujo número, débito e duração variam entre fases de carga) em modo regras e em
+modo ML, e compara cada decisão com
+o servidor a que o fluxo se dirigia. Ambos os modos classificaram corretamente os 87 fluxos
+(Figura~\ref{fig:acc}), e o VoIP teve a mesma qualidade nos dois (RTT médio entre \SI{22,0}{ms} e
+\SI{24,2}{ms} em cada intervalo de \SI{20}{s}, sem perdas). Este teste é fácil — no laboratório cada
+aplicação usa um protocolo diferente e o modelo também vê o protocolo — e mostra que o modo ML funciona
+com tráfego real, incluindo a chamada RTP, não que seja melhor do que as regras.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.62\linewidth]{figuras/term_acc.png}
+\caption{Exatidão dos dois modos do classificador com 5 minutos de tráfego aleatório.}
+\label{fig:acc}
+\end{figure}
+% ===== fim de varrimentos.tex =====
+% ===== início de discussao.tex =====
+% ================================================================== 7
+\section{Discussão}\label{sec:discussao}
+
+\subsection{VNFs face a abordagens não virtualizadas}
+Os mecanismos usados são os mesmos que um router com QoS teria — listas de acesso, marcação DSCP,
+filas por classe com prioridade e taxas garantidas — e produzem o mesmo efeito: o VoIP deixa de sentir o
+congestionamento. A diferença está na forma de os gerir:
+
+\begin{itemize}
+  \item \textbf{Flexibilidade.} Cada função é ligada, desligada ou reconfigurada com um comando, sem
+        tocar nas outras. Foi isso que permitiu medir os cenários \emph{off}, \emph{nopol} e \emph{on}
+        sobre a mesma topologia, mudar o classificador de regras para ML a quente, retreinar o modelo
+        sem interromper o tráfego e afinar o \cmd{BULK\_CEIL} entre repetições.
+  \item \textbf{Composição.} A ordem da cadeia é uma decisão de encaminhamento. A \emph{firewall} está
+        em primeiro lugar para que o tráfego não autorizado seja descartado antes de consumir recursos
+        das outras VNFs e da ligação de \SI{20}{Mbit/s}.
+  \item \textbf{Reprodutibilidade.} Toda a configuração está em código (Dockerfiles, \emph{scripts},
+        topologia), o que permitiu repetir o trabalho num computador e numa arquitetura diferentes
+        (Secção~\ref{sec:repro}).
+  \item \textbf{Observabilidade.} Cada VNF exporta as suas métricas e o \emph{dashboard} mostra o
+        estado de toda a cadeia num único sítio, o que num conjunto de equipamentos físicos
+        exigiria SNMP/NetFlow em cada um.
+\end{itemize}
+
+\subsection{Sobrecarga}
+Atravessar quatro VNFs não acrescentou latência mensurável sem carga (diferenças inferiores a
+\SI{0,5}{ms}, dentro do ruído) e o custo de processamento foi de cerca de 6\,\% de um núcleo e
+\SI{119}{MB} de memória para cerca de \SI{19}{Mbit/s}. Este custo baixo vem de uma decisão de desenho:
+a \emph{firewall}, o classificador e o policer fazem o trabalho por pacote no \emph{kernel}; o Python
+do classificador só vê o primeiro pacote de cada fluxo (ou os primeiros 8, em modo ML), pelo que o seu
+custo cresce com o número de fluxos e não com o número de pacotes. A exceção é o monitor, que conta cada
+pacote em Python e é por isso a VNF mais cara; a débitos de \si{Gbit/s} teria de passar a contar no
+\emph{kernel} (contadores \cmd{iptables}/\cmd{tc} ou eBPF).
+
+\subsection{Escalabilidade}
+Por serem contentores sem estado partilhado, as VNFs podem ser replicadas, mas o encaminhamento
+estático usado aqui é o ponto frágil: acrescentar uma instância obriga a mudar rotas à mão. Numa
+implementação em produção a cadeia seria imposta por SDN (OpenFlow/ONOS) ou por um protocolo de
+encaminhamento de cadeias de serviço (NSH \cite{rfc7665}), e um orquestrador MANO (por exemplo o OSM)
+trataria do ciclo de vida e do escalonamento das VNFs. O estado das VNFs também tem de ser considerado:
+a \emph{firewall} e o classificador dependem do \emph{conntrack}, pelo que o tráfego de um fluxo tem de
+voltar sempre à mesma instância.
+
+\subsection{Compensações (\emph{trade-offs})}
+\begin{itemize}
+  \item \textbf{Débito por latência.} O policer limita o total a \SI{19}{Mbit/s}, ou seja, abdica de 5\,\%
+        da capacidade da ligação para que a fila se forme onde pode ser ordenada. No ensaio, o débito do
+        \emph{bulk} manteve-se em cerca de \SI{10}{Mbit/s} com e sem a cadeia, e em troca o RTT do VoIP
+        passou de centenas de milissegundos para \SI{22}{ms}.
+  \item \textbf{Garantias por classe.} As taxas garantidas definem quem perde quando a procura excede a
+        capacidade: o vídeo está protegido até \SI{13}{Mbit/s} e o \emph{bulk} nunca desce abaixo de
+        \SI{5}{Mbit/s}. Isto torna a partilha previsível e justa, mas o vídeo que exceda a sua
+        quota passa a perder pacotes (Secção~\ref{sec:carga}).
+  \item \textbf{Prioridade estrita para EF.} A prioridade 0 do VoIP só é segura porque a classificação
+        é feita pela rede (o DSCP do cliente é reescrito) e a \emph{firewall} só aceita RTP de
+        \cmd{c-voip}. Mesmo assim, o máximo da classe VoIP é \SI{19}{Mbit/s}; para evitar que um fluxo
+        EF mal comportado esfomeie as outras classes, este máximo deveria ser reduzido (por exemplo para
+        \SI{2}{Mbit/s}), como se faz com o policiamento de EF em DiffServ.
+  \item \textbf{Regras ou ML.} As regras decidem no primeiro pacote e são exatas quando o protocolo
+        identifica a aplicação. O ML não depende de portos e reconhece comportamentos, mas atrasa a
+        decisão em 8 pacotes (ou \SI{1}{s}) e depende de dados de treino representativos.
+\end{itemize}
+
+\subsection{Reprodutibilidade e diferenças em relação aos resultados do repositório}\label{sec:repro}
+A Tabela~\ref{tab:repro} compara os resultados obtidos nesta reexecução com os que o grupo registou no
+repositório (\cmd{results/final}, Ubuntu 22.04 + CORE).
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+& \multicolumn{2}{c}{Repositório (Ubuntu + CORE)} & \multicolumn{2}{c}{Este relatório (M1 + Docker)} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Métrica & bypass & on & bypass & on \\
+\midrule
+RTT médio VoIP (ms)   & $279{,}6$ & $21{,}8$ & $357{,}4$ & $21{,}9$ \\
+RTT p95 VoIP (ms)     & $593{,}2$ & $23{,}1$ & $803{,}9$ & $24{,}3$ \\
+\emph{Jitter} VoIP (ms) & $4{,}17$ & $0{,}61$ & $4{,}89$ & $0{,}99$ \\
+Perda VoIP / vídeo (\%) & $0{,}13$ / $0{,}17$ & $0$ / $0$ & $0{,}46$ / $0{,}35$ & $0$ / $0$ \\
+Débito \emph{bulk} (Mbit/s) & $9{,}5$ & $9{,}3$ & $10{,}6$ & $10{,}1$ \\
+CPU das VNFs (\% de 1 núcleo) & $0{,}4$ & $10{,}8$ & $0{,}4$ & $6{,}0$ \\
+\bottomrule
+\end{tabular}
+\caption{Resultados do repositório \emph{versus} reexecução (média de 3 repetições).}
+\label{tab:repro}
+\end{table}
+
+Com a cadeia ligada os resultados são praticamente iguais (\SI{21,8}{ms} contra \SI{21,9}{ms}), o que
+confirma a reprodutibilidade do trabalho. As diferenças sem QoS explicam-se pelo ambiente:
+
+\begin{itemize}
+  \item \textbf{RTT com congestionamento mais alto.} A fila do estrangulamento é o \cmd{netem} com
+        limite de 1\,000 pacotes. Durante a carga observou-se, nesta máquina, um \emph{backlog} de
+        cerca de 1\,000 pacotes com \SI{2}{MB} no total (cerca de \SI{2}{KB} por pacote, porque o
+        \emph{kernel} agrega segmentos TCP nas interfaces virtuais), o que a \SI{20}{Mbit/s} dá cerca
+        de \SI{800}{ms} de fila, contra cerca de \SI{600}{ms} com pacotes de \SI{1500}{B}. A
+        conclusão não muda: sem agendamento a fila única pune o VoIP; com ele, não.
+  \item \textbf{Menos CPU.} A percentagem é relativa a um núcleo de cada máquina e os processadores
+        são diferentes (M1 Max contra os vCPUs da VM do grupo), pelo que os valores absolutos não são
+        comparáveis entre ambientes; a ordem relativa das VNFs (o monitor como a mais cara) é a mesma.
+  \item \textbf{SFQ em vez de FQ-CoDel no \emph{bulk}.} Sem a gestão ativa do CoDel, o \emph{bulk}
+        acumula mais pacotes na sua fila. Esta é a explicação mais provável para o \emph{jitter} do VoIP
+        um pouco maior com a cadeia ligada (\SI{0,99}{ms} contra \SI{0,61}{ms}): um pacote de voz pode ter de esperar pelo
+        pacote de \emph{bulk} que já está a ser transmitido, e estes são maiores com agregação. O
+        efeito na latência média é nulo.
+\end{itemize}
+
+\subsection{Limitações}
+Os testes correm numa única máquina, com tráfego gerado e uma topologia pequena, pelo que os valores
+absolutos dependem do ambiente (como mostra a Tabela~\ref{tab:repro}); as conclusões qualitativas,
+pelo contrário, mantiveram-se em ambos os ambientes. O modelo de ML foi treinado sobretudo com fluxos
+sintéticos e, no laboratório, cada aplicação usa um protocolo diferente, o que torna a classificação
+fácil; uma avaliação com tráfego real da Internet seria necessária para comparar regras e ML de forma
+justa.
+% ===== fim de discussao.tex =====
+% ===== início de conclusao.tex =====
+% ================================================================== 8
+\section{Conclusão}\label{sec:conclusao}
+
+O grupo concebeu e implementou um sistema de QoS feito apenas de VNFs, que cobre cinco mecanismos
+de QoS — controlo de acessos, classificação, policiamento, agendamento e monitorização — e inclui
+uma funcionalidade avançada (classificação por aprendizagem automática, comutável a quente e
+retreinável). Para este relatório, o projeto foi testado de novo de ponta a ponta, noutro computador e
+noutra arquitetura, usando os \emph{scripts} do repositório sem alterações:
+
+\begin{itemize}
+  \item todos os testes individuais das VNFs passaram (\emph{firewall} 7/7, classificador 15/15,
+        monitor 4/4, e o policer reduziu o RTT do VoIP de \SI{356}{ms} para \SI{22,5}{ms});
+  \item com a ligação saturada, a cadeia completa manteve o RTT do VoIP em \SI{21,9}{ms} (contra cerca de
+        \SI{355}{ms} sem QoS), reduziu o \emph{jitter} cerca de 5 vezes, eliminou as perdas de VoIP e de
+        vídeo e bloqueou o atacante, sem reduzir o débito total;
+  \item a classificação, sozinha, não tem efeito: só em conjunto com o agendamento é que a marcação DSCP
+        se traduz em QoS;
+  \item o custo da virtualização foi baixo — sem latência mensurável e cerca de 6\,\% de um núcleo —
+        porque o trabalho por pacote é feito no \emph{kernel};
+  \item a proteção manteve-se com cargas de vídeo de 4 a \SI{16}{Mbit/s} e com atraso acrescentado (o
+        VoIP só acumulou o atraso da rede, ficando em \SI{103}{ms} de RTT com \SI{40}{ms} em cada
+        extremo); as VNFs não evitam perdas que ocorrem fora da cadeia;
+  \item o policiamento cumpre o contrato de cada classe: o vídeo que excede a sua quota é quem perde
+        pacotes e o \emph{bulk} mantém a sua parte garantida;
+  \item os classificadores por regras e por ML acertaram em 100\,\% dos 87 fluxos de tráfego aleatório.
+\end{itemize}
+
+\paragraph{Trabalho futuro.} Impor a cadeia por SDN em vez de rotas estáticas, para permitir
+escalar e substituir instâncias de VNFs dinamicamente; limitar o máximo da classe EF; mover a contagem
+do monitor para o \emph{kernel} (eBPF) para suportar débitos mais altos; e avaliar o classificador ML
+com tráfego real, onde as aplicações não se distinguem pelo protocolo.
+% ===== fim de conclusao.tex =====
+% ===== início de referencias.tex =====
+% ================================================================== referências (IEEE)
+\begin{thebibliography}{99}
+\small
+\bibitem{etsi-nfv002} ETSI, ``Network Functions Virtualisation (NFV); Architectural Framework,'' ETSI GS NFV 002 V1.2.1, dez. 2014.
+\bibitem{rfc7665} J. Halpern e C. Pignataro, ``Service Function Chaining (SFC) Architecture,'' IETF RFC 7665, out. 2015.
+\bibitem{rfc1633} R. Braden, D. Clark e S. Shenker, ``Integrated Services in the Internet Architecture: an Overview,'' IETF RFC 1633, jun. 1994.
+\bibitem{rfc2475} S. Blake \emph{et al.}, ``An Architecture for Differentiated Services,'' IETF RFC 2475, dez. 1998.
+\bibitem{rfc2474} K. Nichols, S. Blake, F. Baker e D. Black, ``Definition of the Differentiated Services Field (DS Field) in the IPv4 and IPv6 Headers,'' IETF RFC 2474, dez. 1998.
+\bibitem{rfc3246} B. Davie \emph{et al.}, ``An Expedited Forwarding PHB (Per-Hop Behavior),'' IETF RFC 3246, mar. 2002.
+\bibitem{rfc2597} J. Heinanen, F. Baker, W. Weiss e J. Wroclawski, ``Assured Forwarding PHB Group,'' IETF RFC 2597, jun. 1999.
+\bibitem{rfc8290} T. Høiland-Jørgensen \emph{et al.}, ``The Flow Queue CoDel Packet Scheduler and Active Queue Management Algorithm,'' IETF RFC 8290, jan. 2018.
+\bibitem{htb} M. Devera, ``HTB Linux queuing discipline manual — user guide,'' 2002. [Online]. Disponível: \url{http://luxik.cdi.cz/~devik/qos/htb/manual/userg.htm}
+\bibitem{sfq} P. E. McKenney, ``Stochastic Fairness Queueing,'' em \emph{Proc. IEEE INFOCOM}, 1990, pp. 733--740.
+\bibitem{netem} S. Hemminger, ``Network Emulation with NetEm,'' em \emph{Proc. Linux Conf. Australia (LCA)}, 2005.
+\bibitem{g114} ITU-T, ``One-way transmission time,'' Recomendação G.114, mai. 2003.
+\bibitem{cisco-qos} Cisco Systems, ``Enterprise QoS Solution Reference Network Design Guide,'' 2005. [Online]. Disponível: \url{https://www.cisco.com/c/en/us/td/docs/solutions/Enterprise/WAN_and_MAN/QoS_SRND/QoS-SRND-Book.html}
+\bibitem{core} J. Ahrenholz, ``Comparison of CORE network emulation platforms,'' em \emph{Proc. IEEE MILCOM}, 2010, pp. 166--171.
+\bibitem{sklearn} F. Pedregosa \emph{et al.}, ``Scikit-learn: Machine Learning in Python,'' \emph{J. Mach. Learn. Res.}, vol. 12, pp. 2825--2830, 2011.
+\bibitem{scapy} P. Biondi e Scapy community, ``Scapy: packet manipulation program,'' [Online]. Disponível: \url{https://scapy.net}
+\bibitem{prometheus} Prometheus Authors, ``Prometheus — monitoring system \& time series database,'' [Online]. Disponível: \url{https://prometheus.io}
+\bibitem{iperf} ESnet, ``iperf3: A TCP, UDP, and SCTP network bandwidth measurement tool,'' [Online]. Disponível: \url{https://github.com/esnet/iperf}
+\end{thebibliography}
+% ===== fim de referencias.tex =====
+% ===== início de anexos.tex =====
+% ------------------------------------------------------------------ anexos
+\appendix
+\section{Reprodução}\label{sec:anexo-repro}
+
+\paragraph{No ambiente original (Ubuntu 22.04, amd64).}
+\begin{lstlisting}[language=bash]
+sudo bash setup.sh                       # CORE, Docker, imagens, Prometheus e Grafana
+core-gui                                 # abrir topology/chain.xml e carregar em play
+sudo bash vnfs/fw/test.sh                # testes individuais (também cls, pol, mon)
+sudo python3 tests/run_tests.py --name final --runs 3
+sudo python3 tests/sweep.py --name load --scenarios off on --runs 3 --video 4M 8M 12M 16M
+sudo python3 tests/cls_accuracy.py --name accuracy --duration 300 --seed 42
+\end{lstlisting}
+
+\paragraph{Sem CORE (Docker Desktop, também em arm64), como neste relatório.}
+\begin{lstlisting}[language=bash]
+docker compose build                     # imagens das VNFs
+docker build -t qosi-lab relatorio/lab   # ferramentas + substituto do vcmd
+docker run -d --name qosi-lab --privileged --pid=host --network host \
+  -v /var/run/docker.sock:/var/run/docker.sock -v $PWD:/qosi -v $PWD/relatorio/lab:/lab \
+  -w /qosi qosi-lab sleep infinity
+docker exec qosi-lab bash /lab/topo.sh start     # recria a sessão do chain.xml
+docker exec qosi-lab bash vnfs/fw/test.sh        # os mesmos scripts do repositório
+docker exec qosi-lab bash /lab/experiments.sh    # todas as experiências (cerca de 75 min)
+\end{lstlisting}
+No Docker Desktop o \emph{kernel} não tem FQ-CoDel; aplicar antes
+\cmd{relatorio/lab/pol\_sfq\_fallback.diff} (fila SFQ no \emph{bulk}). Os dados brutos de todas as
+execuções estão em \cmd{relatorio/dados/}.
+
+\section{Recursos do projeto}
+\begin{itemize}
+  \item Repositório de código: \url{https://github.com/vitorhmina/QoSI_TP3}
+  \item Vídeo de demonstração: \textbf{[LIGAÇÃO PARA O VÍDEO]}
+  \item Contribuições: \textbf{[REGISTO DE CONTRIBUIÇÕES DO GRUPO]}
+\end{itemize}
+
+\section{Capturas adicionais}\label{sec:capturas}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\figw]{figuras/term_fwlog.png}
+\caption{Registo da \cmd{vnf-fw}: os \cmd{ping} do atacante (\cmd{10.0.1.66}) são descartados e as
+chamadas RTP de \cmd{c-voip} são aceites (primeiro pacote de cada fluxo).}
+\label{fig:t-fwlog}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\figw]{figuras/term_clsstatus.png}
+\caption{Regras \cmd{mangle} da \cmd{vnf-cls}: pacotes marcados por classe (DSCP 0x2e = 46, 0x1a = 26) e
+pacotes enviados ao Scapy (NFQUEUE).}
+\label{fig:t-clsstatus}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\figw]{figuras/grafana_pol_mon.png}
+\caption{\emph{Dashboard} Grafana: filas e descartes por classe no policer e débito por classe no
+monitor.}
+\label{fig:graf-pm}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\linewidth]{figuras/grafana_vnfs.png}
+\caption{\emph{Dashboard} Grafana: estado, CPU e memória das VNFs, pacotes aceites e bloqueados pela
+\emph{firewall} e pacotes marcados por classe pelo classificador.}
+\label{fig:graf-vnfs}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.7\linewidth]{figuras/term_train.png}
+\caption{Relatório do treino do modelo: comparação, métricas por classe, matriz de confusão e
+importância dos atributos.}
+\label{fig:train}
+\end{figure}
+% ===== fim de anexos.tex =====
+\end{document}
