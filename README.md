@@ -4,7 +4,7 @@ QoS system built from VNFs on an emulated network in [CORE](https://github.com/c
 
 Practical assignment 3 for Qualidade de Serviço na Internet, MSc in Informatics Engineering, University of Minho, 2026/2027 (group 9).
 
-![Logical network diagram](docs/network_diagram.svg)
+![Logical network diagram](docs/readme/network_diagram.svg)
 
 ## Topology
 
@@ -158,13 +158,13 @@ Measured with the current rates (video 13 Mbit/s and bulk 5 Mbit/s guaranteed) o
 | VNF CPU (% of one core) | 0.4 | 5.9 ± 0.2 | 7.9 ± 0.5 | 10.8 ± 0.2 |
 | VNF memory (MB) | 18 | 18 | 102 | 114 |
 
-![VoIP latency under load](docs/results/voip_latency.png)
+![VoIP latency under load](docs/readme/voip_latency.png)
 
 As soon as the bulk transfers start (t = 5 s), VoIP waits behind them in one shared queue and its RTT climbs to ~600 ms, in every setup except `on`, where it stays at ~22 ms with no loss. `nopol` is as bad as no VNFs at all: the classifier marks VoIP as EF correctly, but nothing on the path acts on the marking. Classification only pays off together with the scheduler. Going through the chain with the VNFs off costs no measurable latency (`off` against `bypass`), and bulk throughput changes more between runs than between setups.
 
-![Comparison](docs/results/comparison.png)
+![Comparison](docs/readme/comparison.png)
 
-![VNF CPU use](docs/results/resources.png)
+![VNF CPU use](docs/readme/resources.png)
 
 The monitor is the most expensive VNF (about 6 % of a core): it counts every packet in Python, while the firewall, classifier and policer do their per-packet work in the kernel (iptables, `tc`) and use 1–2 % each. It is on in every setup because it is the measuring point. `docker stats` only counts each container's own processes, not packet forwarding in the kernel. The extra memory with `nopol`/`on` is mostly the classifier's Python libraries (Scapy, scikit-learn).
 
@@ -289,7 +289,11 @@ vnfs/fw|cls|pol|mon/     each VNF: vnf.py, test.sh, Dockerfile
 vnfs/cls/ml/             ML classifier (see ML classification above) and lab training data
 results/                 data of the final tests
 tests/                   scenario runner, parameter sweeps, random traffic, classifier accuracy
-docs/                    final report (QoSI-TP3-G9-Rel), diagrams, Gantt, screenshots, graphs, assignment and progress report
+docs/                    final report (QoSI-TP3-G9-Rel.tex and .pdf)
+docs/figures/            images of the final report
+docs/assignment/         assignment brief
+docs/progress/           progress report and its screenshots
+docs/readme/             diagram and graphs shown in this README
 ```
 
 ## Authors

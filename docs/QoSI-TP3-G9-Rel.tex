@@ -1,6 +1,6 @@
 % Relatório final do TP3 de Qualidade de Serviço na Internet
 % Versão num só ficheiro, para o Overleaf. Compila com pdfLaTeX (o compilador por defeito),
-% XeLaTeX ou LuaLaTeX. As imagens têm de estar numa pasta "figuras" ao lado deste ficheiro.
+% XeLaTeX ou LuaLaTeX. As imagens têm de estar numa pasta "figures" ao lado deste ficheiro.
 \documentclass[10pt,a4paper]{article}
 
 \usepackage[portuguese]{babel}
@@ -214,14 +214,14 @@ servidores correspondentes. Entre os routers \cmd{r1} e \cmd{r2} há dois caminh
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.78\linewidth]{figuras/diagrama_qos_vnf.png}
+\includegraphics[width=0.78\linewidth]{figures/diagrama_qos_vnf.png}
 \caption{Diagrama lógico da rede e da cadeia de serviço (sentido cliente $\rightarrow$ servidor).}
 \label{fig:diagrama}
 \end{figure}
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.55\linewidth]{figuras/core_topologia.png}
+\includegraphics[width=0.55\linewidth]{figures/core_topologia.png}
 \caption{A topologia \cmd{topology/chain.xml} aberta no \cmd{core-gui} (captura do ambiente Ubuntu
 do grupo). As quatro VNFs são nós Docker do CORE.}
 \label{fig:core}
@@ -250,7 +250,7 @@ entrega final coincidiram com os marcos previstos.
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.66\linewidth]{figuras/gantt_tp3.png}
+\includegraphics[width=0.66\linewidth]{figures/gantt_tp3.png}
 \caption{Diagrama de Gantt das quatro fases do projeto.}
 \label{fig:gantt}
 \end{figure}
@@ -475,7 +475,7 @@ VNFs juntas acrescentam cerca de \SI{1}{ms} ao \cmd{traceroute} sem carga.
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.66\linewidth]{figuras/term_chain.png}
+\includegraphics[width=0.66\linewidth]{figures/term_chain.png}
 \caption{\cmd{traceroute} de \cmd{c-voip} para \cmd{srv-voip} pela cadeia, rotas de \cmd{r1} e os
 quatro contentores VNF em execução.}
 \label{fig:t-chain}
@@ -508,7 +508,7 @@ chegaram à última regra (\cmd{DROP}) e o registo NFLOG identifica a origem de 
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.76\linewidth]{figuras/term_fw.png}
+\includegraphics[width=0.76\linewidth]{figures/term_fw.png}
 \caption{Teste da \cmd{vnf-fw} e contadores das regras \cmd{iptables} no fim do teste.}
 \label{fig:t-fw}
 \end{figure}
@@ -526,7 +526,7 @@ Python via NFQUEUE, enquanto as regras DSCP marcaram mais de 5\,000 pacotes dire
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.62\linewidth]{figuras/term_cls.png}
+\includegraphics[width=0.62\linewidth]{figures/term_cls.png}
 \caption{Teste da \cmd{vnf-cls} em modo regras e em modo ML, com o registo das decisões do modelo.}
 \label{fig:t-cls}
 \end{figure}
@@ -541,7 +541,7 @@ comportamento esperado: a classe VoIP (prio 0) e a de vídeo não descartaram ne
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.7\linewidth]{figuras/term_pol.png}
+\includegraphics[width=0.7\linewidth]{figures/term_pol.png}
 \caption{Teste da \cmd{vnf-pol}: mesma carga sem e com o policiador, e estatísticas das classes HTB.}
 \label{fig:t-pol}
 \end{figure}
@@ -552,7 +552,7 @@ pacotes nas três classes e mediu o vídeo a \SI{4,11}{Mbit/s} — o valor envia
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.6\linewidth]{figuras/term_mon.png}
+\includegraphics[width=0.6\linewidth]{figures/term_mon.png}
 \caption{Teste da \cmd{vnf-mon} e últimas linhas do CSV (tempo; Mbit/s e pacotes de VoIP, vídeo,
 \emph{bulk} e outros).}
 \label{fig:t-mon}
@@ -588,7 +588,7 @@ Memória das VNFs (MB)         & $21$ & $22$ & $107$ & $119$ \\
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.74\linewidth]{figuras/res_voip_rtt.png}
+\includegraphics[width=0.74\linewidth]{figures/res_voip_rtt.png}
 \caption{RTT de cada pacote VoIP ao longo do tempo (repetição 1 de cada cenário, escala logarítmica).
 A zona cinzenta é o período em que o \emph{bulk} está ativo.}
 \label{fig:rtt}
@@ -613,7 +613,7 @@ até cerca de \SI{850}{ms} em todos os cenários exceto no \emph{on}, onde se ma
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.74\linewidth]{figuras/res_comparacao.png}
+\includegraphics[width=0.74\linewidth]{figures/res_comparacao.png}
 \caption{Comparação dos cenários (média $\pm$ desvio-padrão de 3 repetições).}
 \label{fig:comp}
 \end{figure}
@@ -625,7 +625,7 @@ que a prioridade absoluta dada à voz praticamente não retira capacidade às ou
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.7\linewidth]{figuras/res_mon_on.png}
+\includegraphics[width=0.7\linewidth]{figures/res_mon_on.png}
 \caption{Débito por classe à saída da cadeia, medido pela \cmd{vnf-mon} (cenário \emph{on}, repetição 1).}
 \label{fig:mon}
 \end{figure}
@@ -640,7 +640,7 @@ pelo \emph{kernel}, pelo que estes valores são um limite inferior do custo real
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.55\linewidth]{figuras/res_cpu.png}
+\includegraphics[width=0.55\linewidth]{figures/res_cpu.png}
 \caption{CPU de cada VNF durante a carga, por cenário.}
 \label{fig:cpu}
 \end{figure}
@@ -653,7 +653,7 @@ de base assim que é ligado.
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.72\linewidth]{figuras/grafana_qualidade.png}
+\includegraphics[width=0.72\linewidth]{figures/grafana_qualidade.png}
 \caption{\emph{Dashboard} Grafana: qualidade do VoIP e do vídeo medida durante os testes. A partir
 das 20:32:50 (cenário \emph{on}) a latência e o \emph{jitter} do VoIP estabilizam.}
 \label{fig:graf-q}
@@ -684,7 +684,7 @@ Vídeo & off & on & off & on & off & on \\
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.74\linewidth]{figuras/res_sweep_carga.png}
+\includegraphics[width=0.74\linewidth]{figures/res_sweep_carga.png}
 \caption{Latência do VoIP, perda do vídeo e débito do \emph{bulk} em função da carga de vídeo.}
 \label{fig:carga}
 \end{figure}
@@ -720,7 +720,7 @@ Perda na rede & off & on & off & on & off & on \\
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.74\linewidth]{figuras/res_sweep_perda.png}
+\includegraphics[width=0.74\linewidth]{figures/res_sweep_perda.png}
 \caption{Latência, perda e \emph{jitter} do VoIP em função da perda introduzida na rede.}
 \label{fig:perda}
 \end{figure}
@@ -756,7 +756,7 @@ Atraso (cada extremo) & off & on & off & on & off & on \\
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.74\linewidth]{figuras/res_sweep_atraso.png}
+\includegraphics[width=0.74\linewidth]{figures/res_sweep_atraso.png}
 \caption{Latência e \emph{jitter} do VoIP e débito do \emph{bulk} em função do atraso acrescentado.}
 \label{fig:atraso}
 \end{figure}
@@ -832,7 +832,7 @@ com tráfego real, incluindo a chamada RTP, não que seja melhor do que as regra
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.62\linewidth]{figuras/term_acc.png}
+\includegraphics[width=0.62\linewidth]{figures/term_acc.png}
 \caption{Exatidão dos dois modos do classificador com 5 minutos de tráfego aleatório.}
 \label{fig:acc}
 \end{figure}
@@ -1047,7 +1047,7 @@ do ambiente original.
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=\figw]{figuras/term_fwlog.png}
+\includegraphics[width=\figw]{figures/term_fwlog.png}
 \caption{Registo da \cmd{vnf-fw}: os \cmd{ping} do atacante (\cmd{10.0.1.66}) são descartados e as
 chamadas RTP de \cmd{c-voip} são aceites (primeiro pacote de cada fluxo).}
 \label{fig:t-fwlog}
@@ -1055,7 +1055,7 @@ chamadas RTP de \cmd{c-voip} são aceites (primeiro pacote de cada fluxo).}
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=\figw]{figuras/term_clsstatus.png}
+\includegraphics[width=\figw]{figures/term_clsstatus.png}
 \caption{Regras \cmd{mangle} da \cmd{vnf-cls}: pacotes marcados por classe (DSCP 0x2e = 46, 0x1a = 26) e
 pacotes enviados ao Scapy (NFQUEUE).}
 \label{fig:t-clsstatus}
@@ -1063,7 +1063,7 @@ pacotes enviados ao Scapy (NFQUEUE).}
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=\figw]{figuras/grafana_pol_mon.png}
+\includegraphics[width=\figw]{figures/grafana_pol_mon.png}
 \caption{\emph{Dashboard} Grafana: filas e descartes por classe no policiador e débito por classe no
 monitor.}
 \label{fig:graf-pm}
@@ -1071,7 +1071,7 @@ monitor.}
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.9\linewidth]{figuras/grafana_vnfs.png}
+\includegraphics[width=0.9\linewidth]{figures/grafana_vnfs.png}
 \caption{\emph{Dashboard} Grafana: estado, CPU e memória das VNFs, pacotes aceites e bloqueados pela
 \emph{firewall} e pacotes marcados por classe pelo classificador.}
 \label{fig:graf-vnfs}
@@ -1079,7 +1079,7 @@ monitor.}
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.7\linewidth]{figuras/term_train.png}
+\includegraphics[width=0.7\linewidth]{figures/term_train.png}
 \caption{Relatório do treino do modelo: comparação, métricas por classe, matriz de confusão e
 importância dos atributos.}
 \label{fig:train}
