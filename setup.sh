@@ -97,6 +97,9 @@ echo "== 7. Repo files"
 find . -path ./.git -prune -o -type f \( -name '*.sh' -o -name '*.py' -o -name '*.yml' -o -name '*.json' -o -name Dockerfile \) \
     -exec sed -i 's/\r$//' {} + && ok "line endings converted to LF"
 chmod +x vnfs/*/*.sh 2>/dev/null
+# Grafana and Prometheus read these files as their own user, and copies extracted from a zip
+# are sometimes readable only by the owner
+chmod -R a+rX vnfs/mon && ok "monitoring config readable by Grafana and Prometheus"
 mkdir -p results && chown "$REAL_USER" results
 
 echo "== 8. Docker images and monitoring (VNFs, Prometheus, Grafana)"
