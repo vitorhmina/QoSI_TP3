@@ -289,7 +289,7 @@ vnfs/fw|cls|pol|mon/     each VNF: vnf.py, test.sh, Dockerfile
 vnfs/cls/ml/             ML classifier (see ML classification above) and lab training data
 results/                 data of the final tests
 tests/                   scenario runner, parameter sweeps, random traffic, classifier accuracy
-docs/                    diagrams, Gantt, screenshots, graphs, assignment and progress report
+docs/                    final report (QoSI-TP3-G9-Rel), diagrams, Gantt, screenshots, graphs, assignment and progress report
 ```
 
 ## Authors
