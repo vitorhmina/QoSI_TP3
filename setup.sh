@@ -62,6 +62,23 @@ fi
 command -v core-gui >/dev/null && ok "core-gui found" || warn "core-gui not found"
 if command -v core-daemon >/dev/null; then
     if has_systemd; then
+        # If the machine (or WSL) shuts down while a session is running, CORE never removes the
+        # VNF containers and links, and the next play fails with "container name already in use".
+        # Clean them up every time core-daemon starts: no session can be running at that point.
+        cat > /usr/local/sbin/qosi-core-cleanup <<'EOF'
+#!/bin/sh
+# Removes what a CORE session left behind (run by core-daemon before it starts)
+docker rm -f vnf-fw vnf-cls vnf-pol vnf-mon >/dev/null 2>&1
+for i in $(ip -o link | grep -o 'beth[0-9.]*' | sort -u); do ip link del "$i" 2>/dev/null; done
+rm -rf /tmp/pycore.*
+exit 0
+EOF
+        chmod +x /usr/local/sbin/qosi-core-cleanup
+        mkdir -p /etc/systemd/system/core-daemon.service.d
+        printf '[Unit]\nAfter=docker.service\nWants=docker.service\n\n[Service]\nExecStartPre=-/usr/local/sbin/qosi-core-cleanup\n' \
+            > /etc/systemd/system/core-daemon.service.d/qosi-cleanup.conf
+        systemctl daemon-reload
+        ok "leftovers of old sessions are removed every time core-daemon starts"
         systemctl enable --now core-daemon >/dev/null 2>&1 && ok "core-daemon enabled and running" \
             || warn "could not start core-daemon (journalctl -u core-daemon)"
     else
@@ -77,6 +94,11 @@ else
 fi
 sleep 2
 docker info >/dev/null 2>&1 && ok "docker daemon running" || warn "docker daemon not running"
+# With Docker Desktop's WSL integration on, "docker" talks to Docker Desktop's own VM: the VNFs and
+# Grafana end up outside this machine's network (CORE can't reach them, localhost:3000 doesn't open)
+if [ "$(docker info --format '{{.Name}}' 2>/dev/null)" = "docker-desktop" ]; then
+    warn "docker is using Docker Desktop: turn off Settings > Resources > WSL integration for this distro, run 'wsl --shutdown', then rerun this script"
+fi
 if [ "$REAL_USER" != "root" ]; then
     usermod -aG docker "$REAL_USER" && ok "$REAL_USER added to the docker group (takes effect on next login)"
 fi
